@@ -76,6 +76,9 @@ pub trait Platform {
 
     /// Owning-application identity of `win`.
     fn identity(&self, win: &Self::Window) -> WindowIdentity;
+
+    /// Whether `win` is one of this app's own windows.
+    fn is_own(&self, win: &Self::Window) -> bool;
 }
 
 #[cfg(target_os = "macos")]
@@ -147,6 +150,14 @@ pub fn focused_app_identity() -> Result<WindowIdentity, String> {
     let p = platform();
     let win = p.focused_window()?;
     Ok(p.identity(&win))
+}
+
+/// Whether the focused window is the app's own settings window, which actions leave alone: it
+/// has a fixed size and position as far as the shortcuts and menu are concerned. Like
+/// [`perform`], must run on the main thread.
+pub fn focused_window_is_own() -> bool {
+    let p = platform();
+    p.focused_window().is_ok_and(|win| p.is_own(&win))
 }
 
 /// Whether an action that started at `before`, aimed for `target`, and landed at `actual` did

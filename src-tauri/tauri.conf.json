@@ -16,6 +16,8 @@
         "title": "JC Grid Manager",
         "width": 800,
         "height": 600,
+        "resizable": false,
+        "maximizable": false,
         "skipTaskbar": true
       }
     ],

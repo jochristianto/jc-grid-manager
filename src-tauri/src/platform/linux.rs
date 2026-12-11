@@ -204,6 +204,20 @@ impl Platform for LinuxPlatform {
             name: non_empty(&win.app_name),
         }
     }
+
+    fn is_own(&self, win: &Self::Window) -> bool {
+        // The extension reports an app rather than a process id.
+        is_own_app(&win.app_id) || is_own_app(&win.app_name)
+    }
+}
+
+/// Whether GNOME's id or name for an app means this one. It is named after the desktop entry
+/// ("JC Grid Manager.desktop") when installed, and after the window class (the binary name) when
+/// there is no entry, as in a dev build.
+fn is_own_app(app: &str) -> bool {
+    app.trim_end_matches(".desktop")
+        .replace(' ', "-")
+        .eq_ignore_ascii_case(env!("CARGO_PKG_NAME"))
 }
 
 fn rect_from((x, y, w, h): (i32, i32, i32, i32)) -> Rect {
@@ -546,6 +560,16 @@ mod tests {
     use super::*;
     use crate::core::actions::Action;
     use crate::shortcuts::default_bind;
+
+    #[test]
+    fn recognizes_its_own_app() {
+        assert!(is_own_app("JC Grid Manager.desktop"));
+        assert!(is_own_app("JC Grid Manager"));
+        assert!(is_own_app("jc-grid-manager"));
+        assert!(!is_own_app("dev.warp.Warp.desktop"));
+        assert!(!is_own_app("window:3"));
+        assert!(!is_own_app(""));
+    }
 
     #[test]
     fn accelerator_uses_gtk_syntax() {

@@ -56,6 +56,11 @@ pub(crate) fn dispatch(app: &tauri::AppHandle, action: Action) {
     };
     // AppKit / Accessibility calls must run on the main thread.
     let _ = app.run_on_main_thread(move || {
+        // The settings window never moves or resizes.
+        if platform::focused_window_is_own() {
+            return;
+        }
+
         // Ignore-app list (§4): if the frontmost app is ignored, skip silently (the user opted
         // in). Only resolve identity when something is actually ignored — that avoids an extra
         // Accessibility round-trip on every keypress in the common (empty-list) case.
