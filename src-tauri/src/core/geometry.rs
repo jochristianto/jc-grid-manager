@@ -211,10 +211,12 @@ pub fn target_for_with(
         }
         // Center Half — centered half-width, full-height column (issue 007).
         CenterHalf => Some(fraction_to_rect(work, (0.25, 0.0, 0.5, 1.0))),
-        // Thirds — columns on a landscape display, rows on a portrait one (issue 008).
-        FirstThird => Some(long_axis_slice(work, 0.0, 1.0 / 3.0)),
+        // Thirds — columns on a landscape display, rows on a portrait one (issue 008). As in
+        // Rectangle, repeating First Third steps first → center → last, and repeating Last Third
+        // steps the other way.
+        FirstThird => Some(long_axis_slice(work, (step % 3) as f64 / 3.0, 1.0 / 3.0)),
         CenterThird => Some(long_axis_slice(work, 1.0 / 3.0, 1.0 / 3.0)),
-        LastThird => Some(long_axis_slice(work, 2.0 / 3.0, 1.0 / 3.0)),
+        LastThird => Some(long_axis_slice(work, (2 - step % 3) as f64 / 3.0, 1.0 / 3.0)),
         // Two-thirds — same orientation rule, anchored to the first or last edge (issue 009).
         FirstTwoThirds => Some(long_axis_slice(work, 0.0, 2.0 / 3.0)),
         LastTwoThirds => Some(long_axis_slice(work, 1.0 / 3.0, 2.0 / 3.0)),
@@ -408,6 +410,23 @@ mod tests {
         assert_eq!(f(Action::FirstThird), Rect::new(0.0, 0.0, 300.0, 600.0));
         assert_eq!(f(Action::CenterThird), Rect::new(300.0, 0.0, 300.0, 600.0));
         assert_eq!(f(Action::LastThird), Rect::new(600.0, 0.0, 300.0, 600.0));
+    }
+
+    #[test]
+    fn repeating_first_or_last_third_walks_across_the_thirds() {
+        let work = Rect::new(0.0, 0.0, 900.0, 600.0);
+        let xs = |a: Action| -> Vec<f64> {
+            (0..=a.cycle_len())
+                .map(|step| {
+                    let step = step % a.cycle_len();
+                    target_for(a, step, Rect::ZERO, work, &[]).unwrap().x
+                })
+                .collect()
+        };
+        assert_eq!(xs(Action::FirstThird), vec![0.0, 300.0, 600.0, 0.0]);
+        assert_eq!(xs(Action::LastThird), vec![600.0, 300.0, 0.0, 600.0]);
+        // Center Third stays put.
+        assert_eq!(xs(Action::CenterThird), vec![300.0, 300.0]);
     }
 
     #[test]
