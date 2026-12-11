@@ -10,7 +10,7 @@
 //!
 //! Commands (Tauri `invoke`):
 //! - `get_config() -> Config`
-//! - `get_bindings() -> Vec<BindingInfo>`  — `{ action, label, bind, is_default }` per action
+//! - `get_bindings() -> Vec<BindingInfo>`  — `{ action, label, bind, is_default, preview }` per action
 //! - `set_binding(action: String, bind: Bind) -> Result<(), BindingError>`
 //! - `reset_binding(action: String) -> Result<(), BindingError>`
 //! - `reset_all_bindings() -> Result<(), BindingError>`
@@ -39,6 +39,7 @@ use tauri_plugin_global_shortcut::Shortcut;
 
 use crate::core::actions::Action;
 use crate::core::geometry::Tunables;
+use crate::core::preview;
 use crate::hotkeys;
 use crate::platform::{focused_app_identity, WindowIdentity};
 use crate::shortcuts::{default_bind, Bind};
@@ -160,6 +161,8 @@ pub struct BindingInfo {
     pub bind: Option<Bind>,
     /// Whether the effective bind is the factory default.
     pub is_default: bool,
+    /// The rectangles of the action's preview icon ([`preview::shapes`]).
+    pub preview: Vec<preview::Shape>,
 }
 
 /// The frontmost app's identity + ignore state, for the tray's dynamic "Ignore [App]" item (024).
@@ -240,6 +243,7 @@ pub fn get_bindings(state: State<'_, Mutex<ConfigState>>) -> Vec<BindingInfo> {
             label: action.label().to_string(),
             bind: guard.config.effective_bind(action),
             is_default: guard.config.is_default(action),
+            preview: preview::shapes(action),
         })
         .collect()
 }

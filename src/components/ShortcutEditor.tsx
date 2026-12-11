@@ -50,6 +50,18 @@ const GROUPS: { title: string; actions: string[] }[] = [
 const SUPER_KEYS = new Set(["Meta", "Super", "OS"]);
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", ...SUPER_KEYS]);
 
+/** A tiny screen showing where the action puts the window — same artwork as the tray menu. */
+function ActionIcon({ shapes }: { shapes: BindingInfo["preview"] }) {
+  return (
+    <svg className="s-icon" viewBox="0 0 32 24" aria-hidden="true">
+      <rect className="s-icon-screen" x="1" y="1" width="30" height="22" />
+      {shapes.map(([x, y, width, height], i) => (
+        <rect className="s-icon-block" key={i} x={x + 2} y={y + 2} width={width} height={height} />
+      ))}
+    </svg>
+  );
+}
+
 export function ShortcutEditor() {
   const [byId, setById] = useState<Map<string, BindingInfo> | null>(null);
   const [recording, setRecording] = useState<string | null>(null);
@@ -194,6 +206,7 @@ export function ShortcutEditor() {
             const isRecording = recording === action;
             return (
               <div className="shortcut-row" key={action}>
+                <ActionIcon shapes={info.preview} />
                 <span className="s-label">{info.label}</span>
                 <span className={info.bind ? "s-combo" : "s-combo none"}>
                   {isRecording ? "Press keys…" : info.bind ? formatBind(info.bind) : "None"}

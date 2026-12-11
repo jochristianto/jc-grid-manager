@@ -40,6 +40,8 @@ export interface BindingInfo {
   label: string;
   bind: Bind | null;
   is_default: boolean;
+  /** Filled rectangles `[x, y, width, height]` of the preview icon, on a 28×20 screen. */
+  preview: [number, number, number, number][];
 }
 
 /** Frontmost app + ignore state (issue 022). */

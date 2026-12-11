@@ -236,7 +236,7 @@ body {
 
 .shortcut-row {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: auto 1fr auto auto auto;
   align-items: center;
   gap: 10px;
   padding: 7px 0;
@@ -245,6 +245,21 @@ body {
 
 .shortcut-row:last-child {
   border-bottom: none;
+}
+
+.s-icon {
+  width: 24px;
+  height: 18px;
+}
+
+.s-icon-screen {
+  fill: rgb(128 128 128 / 25%);
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.s-icon-block {
+  fill: var(--accent);
 }
 
 .s-label {
