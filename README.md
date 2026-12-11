@@ -6,9 +6,9 @@ A personal, native **menu-bar / system-tray** window manager for **macOS, Window
 that snaps, resizes, and repositions windows with global keyboard shortcuts.
 
 It brings [Rectangle](https://rectangleapp.com/)'s _stateless directional snapping_ — press **Left**
-for the left half, press again to cycle to two-thirds, then one-third — to Windows, with the same
-keys and the same muscle memory on both machines. This is deliberately a **Rectangle-parity tool**,
-not a drag-into-zones tool like PowerToys FancyZones.
+for the left half, press again to cycle to two-thirds, then one-third — to Windows and Ubuntu, with
+the same keys and the same muscle memory on every machine. This is deliberately a **Rectangle-parity
+tool**, not a drag-into-zones tool like PowerToys FancyZones.
 
 > "Grid" here means **directional** snapping (halves, thirds, quarters, corners), **not** draggable
 > zones. See [`docs/idea.md`](docs/idea.md) for the full design document and the reasoning behind
@@ -19,33 +19,80 @@ not a drag-into-zones tool like PowerToys FancyZones.
 - One codebase, one feature set — behaves identically on macOS, Windows, and Ubuntu (GNOME).
 - Full Rectangle menu: halves, thirds, quarters, fourths, sixths, sizing (maximize / grow / shrink /
   center / restore), move-to-edge, and multi-display moves.
-- **Cycling shortcuts** — repeating a directional key cycles its sizes (½ → ⅔ → ⅓).
-- Lives in the menu bar / tray with **no dock or taskbar icon**; optional launch at login.
+- **Cycling shortcuts** — repeating a half cycles its sizes (½ → ⅔ → ⅓); repeating First or Last
+  Third walks across the three thirds.
+- Thirds follow the screen: columns on a landscape display, rows on a portrait one.
+- A Rectangle-style menu with a little layout preview next to every action.
+- Lives in the menu bar / tray / top bar; optional launch at login.
 - Every shortcut is **rebindable**, with conflict/OS-reserved validation.
 - Lightweight: fast startup, low idle memory/CPU — no bundled Chromium (Tauri, not Electron).
 
+## Quick start on Ubuntu
+
+Builds the app from source and installs it. Needs **Ubuntu 24.04 or newer** with the default GNOME
+desktop (developed and tested on 26.04).
+
+1. Install the system packages and Rust:
+
+   ```sh
+   sudo apt update
+   sudo apt install git curl wget file build-essential rustup libwebkit2gtk-4.1-dev libxdo-dev \
+     libssl-dev libayatana-appindicator3-dev librsvg2-dev
+   rustup default stable
+   ```
+
+2. Install [Node.js](https://nodejs.org/en/download) **20.19 or newer** (check with `node --version`),
+   then pnpm. If Node came from `apt`, the second command needs `sudo`.
+
+   ```sh
+   npm install -g pnpm
+   ```
+
+3. Get the code, build the package, and install it:
+
+   ```sh
+   git clone https://github.com/jochristianto/jc-grid-manager.git
+   cd jc-grid-manager
+   pnpm install
+   pnpm tauri build --bundles deb
+   sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
+   ```
+
+4. Open **JC Grid Manager** from the app grid and click **Install GNOME Extension**.
+5. **Log out and back in.** GNOME only loads new extensions at login.
+6. Open the app again, focus any window, and press **Ctrl + Super + ←**.
+
+To have it start by itself, turn on **Settings → General → Launch at login**. Updating, removing,
+and fixing problems are covered in [`docs/install.md`](docs/install.md#ubuntu).
+
+To work on the code instead of installing it, do steps 1–2 and then see
+[Run the dev app](#run-the-dev-app).
+
 ## Default shortcuts
 
-Global shortcuts mirror each other across platforms, with two Windows differences: the base
-modifier is **Ctrl + Alt + Shift** rather than macOS's **Control + Option** (Shift dodges Windows'
-AltGr and Intel screen-rotation hotkeys), and the arrow-reusing binds — Displays and Maximize
-Height — ship **unbound** on Windows to avoid five-key combos (run them from the tray, or bind your
-own). `⌘` (Command) maps to the **Windows key** (**Super** on Linux).
+The keys are the same everywhere; the modifier differs:
 
-**Ubuntu** uses **Ctrl + Alt + Super** as the base, because GNOME already takes Ctrl+Alt+arrows for
-workspaces. Substitute it for `Ctrl+Alt+Shift` in the Windows column; the same actions ship unbound.
+- **macOS:** `⌃⌥` (Control + Option).
+- **Windows:** `Ctrl+Alt+Shift`. Shift dodges Windows' AltGr and Intel screen-rotation hotkeys.
+- **Ubuntu:** `Ctrl+Super`, because GNOME already uses Ctrl+Alt+arrows for workspaces. GNOME
+  normally uses `Ctrl+Super+D` to show the desktop, so the app takes that one over for First Third
+  (`Super+D` still shows the desktop).
 
-| Action | macOS | Windows |
-| --- | --- | --- |
-| Left / Right / Top / Bottom Half | `⌃⌥` + arrow | `Ctrl+Alt+Shift` + arrow |
-| Corners (quarters) | `⌃⌥` U / I / J / K | `Ctrl+Alt+Shift` U / I / J / K |
-| Thirds | `⌃⌥` D / F / G (+ E / T) | `Ctrl+Alt+Shift` D / F / G (+ E / T) |
-| Maximize | `⌃⌥↩` | `Ctrl+Alt+Shift+Enter` |
-| Center / Restore | `⌃⌥C` / `⌃⌥⌫` | `Ctrl+Alt+Shift+C` / `Ctrl+Alt+Shift+Backspace` |
-| Next / Previous Display | `⌃⌥⌘←/→` | _unbound — bind your own_ |
+| Action | macOS | Windows | Ubuntu |
+| --- | --- | --- | --- |
+| Left / Right / Top / Bottom Half | `⌃⌥` + arrow | `Ctrl+Alt+Shift` + arrow | `Ctrl+Super` + arrow |
+| Corners (quarters) | `⌃⌥` U / I / J / K | `Ctrl+Alt+Shift` U / I / J / K | `Ctrl+Super` U / I / J / K |
+| First / Center / Last Third | `⌃⌥` D / F / G | `Ctrl+Alt+Shift` D / F / G | `Ctrl+Super` D / F / G |
+| First / Last Two Thirds | `⌃⌥` E / T | `Ctrl+Alt+Shift` E / T | `Ctrl+Super` E / T |
+| Maximize | `⌃⌥↩` | `Ctrl+Alt+Shift+Enter` | `Ctrl+Super+Enter` |
+| Larger / Smaller | `⌃⌥=` / `⌃⌥-` | `Ctrl+Alt+Shift` = / - | `Ctrl+Super` = / - |
+| Center / Restore | `⌃⌥C` / `⌃⌥⌫` | `Ctrl+Alt+Shift` C / Backspace | `Ctrl+Super` C / Backspace |
+| Maximize Height | `⌃⌥⇧↑` | _unbound_ | _unbound_ |
+| Next / Previous Display | `⌃⌥⌘←/→` | _unbound_ | _unbound_ |
 
-The full table (including fourths, sixths, move-to-edge, and sizing tunables) lives in
-[`docs/idea.md` §4](docs/idea.md). Rebind anything from the **Shortcuts** tab in Settings.
+Unbound actions can be run from the menu or given a shortcut of your own. The full list (including
+fourths, sixths, move-to-edge, and sizing tunables) is in [`docs/idea.md` §4](docs/idea.md). Rebind
+anything from the **Shortcuts** tab in Settings.
 
 ## Tech stack
 
@@ -64,7 +111,7 @@ The full table (including fourths, sixths, move-to-edge, and sizing tunables) li
 
 ```text
 src/                       # React + TypeScript frontend (settings, shortcut editor, first-run)
-  components/              # SettingsWindow, ShortcutEditor, GeneralSection, FirstRun
+  components/              # SettingsWindow, ShortcutEditor, GeneralSection, FirstRun, LinuxSetup
   lib/                     # typed invoke() wrappers + formatting helpers
 src-tauri/
   src/
@@ -73,7 +120,7 @@ src-tauri/
     hotkeys.rs             # global-shortcut registration per OS
     shortcuts.rs           # registration + modifier resolution + conflict checks
     config.rs              # local per-machine config
-    tray.rs                # tray / menu-bar icon + menu
+    tray.rs, tray/         # menu layout; native.rs (macOS / Windows), gnome.rs (Ubuntu)
   gnome-extension/         # GNOME Shell extension (the in-compositor half of the Linux shim)
   tauri.conf.json          # bundle + window config
 docs/                      # idea.md (design), install.md, dev-signing.md, issues/
@@ -81,8 +128,8 @@ docs/                      # idea.md (design), install.md, dev-signing.md, issue
 
 ## Prerequisites
 
-- **[Node.js](https://nodejs.org/)** 18+ and **[pnpm](https://pnpm.io/)** (`corepack enable` gives
-  you pnpm) — the repo uses `pnpm` and ships a `pnpm-lock.yaml`.
+- **[Node.js](https://nodejs.org/)** 20.19+ (or 22.12+) and **[pnpm](https://pnpm.io/)**
+  (`npm install -g pnpm`) — the repo uses `pnpm` and ships a `pnpm-lock.yaml`.
 - **[Rust](https://www.rust-lang.org/tools/install)** (stable) via `rustup`.
 - **Tauri v2 system dependencies** for your OS — see
   [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
@@ -109,8 +156,8 @@ Launches Vite for the UI and the Rust core together, with hot-reload on the fron
 pnpm tauri dev
 ```
 
-The window opens for development; in normal use the app is tray-only (see below). On **macOS** you'll
-be prompted for **Accessibility permission** on first run — grant it under **System Settings →
+The settings window opens on start; in normal use the app sits in the menu bar / tray. On **macOS**
+you'll be prompted for **Accessibility permission** on first run — grant it under **System Settings →
 Privacy & Security → Accessibility** so the app can move other apps' windows.
 
 > **macOS dev signing (recommended).** Because the app is unsigned, macOS otherwise forgets the
@@ -119,9 +166,20 @@ Privacy & Security → Accessibility** so the app can move other apps' windows.
 > [`docs/dev-signing.md`](docs/dev-signing.md); it reads `APPLE_SIGNING_IDENTITY` from a local `.env`
 > (copy [`.env.example`](.env.example)).
 
-On **Ubuntu** the first run asks to install the companion GNOME extension; **log out and back in**
-once afterwards so GNOME loads it. The same applies after editing anything in
-`src-tauri/gnome-extension/` (restart the app, then log out and in).
+On **Ubuntu**:
+
+- Quit an installed copy first (top-bar menu → **Quit**); two copies would compete for the same
+  shortcuts.
+- The first run asks to install the companion GNOME extension. **Log out and back in** once
+  afterwards so GNOME loads it.
+- After editing anything in `src-tauri/gnome-extension/`, restart the app (it rewrites the installed
+  extension), then log out and in.
+
+Run the tests with:
+
+```sh
+cd src-tauri && cargo test
+```
 
 ### Frontend only
 
@@ -153,10 +211,16 @@ The Windows `.msi` uses the [WiX Toolset](https://wixtoolset.org/), which the Ta
 automatically on first build. On macOS, set `APPLE_SIGNING_IDENTITY` (see above) to sign the build
 with your dev certificate.
 
-> v1 ships **unsigned** — no paid Apple Developer ID / notarization and no Windows Authenticode. Both
-> OSes show a one-time "unknown developer" warning on first launch; there is no auto-updater.
+> v1 ships **unsigned** — no paid Apple Developer ID / notarization and no Windows Authenticode.
+> macOS and Windows show a one-time "unknown developer" warning on first launch. There is no
+> auto-updater.
 
 ## Troubleshooting
+
+### Ubuntu
+
+Shortcuts not working, the menu missing, or an old icon in the top bar: see
+[Ubuntu troubleshooting](docs/install.md#troubleshooting).
 
 ### Windows: `linking with link.exe failed`
 
@@ -211,8 +275,8 @@ build you publish yourself:
 
 ## Install & first run
 
-End-user install steps (getting past Gatekeeper / SmartScreen, granting Accessibility, the
-unsigned-app re-grant caveat, and Windows shortcut conflicts) are in
+End-user install steps for all three systems (getting past Gatekeeper / SmartScreen, granting
+Accessibility, the GNOME extension, and shortcut conflicts) are in
 [`docs/install.md`](docs/install.md).
 
 ## Documentation

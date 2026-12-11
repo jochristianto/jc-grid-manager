@@ -2,6 +2,8 @@
 
 > _Updated 2026-07-08 after a design-review ("grilling") session. Decisions from that review are folded in below and marked **[review]** where they changed the original plan; the reasoning is kept inline so it isn't lost._
 
+> _Ubuntu (GNOME) support was added later, in December 2026. Where it differs, it is marked **[Ubuntu]**._
+
 ## 0. App Name
 
 **JC Grid Manager**
@@ -12,7 +14,7 @@
 
 ## 1. Overview
 
-**JC Grid Manager** is a personal, native menu-bar / system-tray utility for macOS and Windows that snaps, resizes, and repositions windows using global keyboard shortcuts.
+**JC Grid Manager** is a personal, native menu-bar / system-tray utility for macOS, Windows, and Ubuntu **[Ubuntu]** that snaps, resizes, and repositions windows using global keyboard shortcuts.
 
 **Why it exists [review]:** the author works on both macOS and Windows daily. On macOS, [Rectangle](https://rectangleapp.com/) already solves this perfectly. On Windows, [PowerToys FancyZones](https://learn.microsoft.com/en-us/windows/powertoys/fancyzones) does not — it is built around _dragging windows into predefined zones_, whereas the author wants Rectangle's _stateless directional commands_ (press Left → left half; press again → cycle to two-thirds, then one-third), with the same keys and the same muscle memory on both machines. So this is a deliberate **Rectangle-parity tool brought to Windows**, not a novel product.
 
@@ -22,20 +24,20 @@
 
 ## 2. Goals
 
-- One codebase, one feature set, behaving identically on macOS and Windows.
+- One codebase, one feature set, behaving identically on macOS, Windows, and Ubuntu.
 - Match **Rectangle's** feature set and default shortcut scheme (§4), so muscle memory transfers between the author's two machines.
-- Global shortcuts identical across OSes, with only the modifier differing: **Control + Option on macOS ↔ Control + Alt on Windows** _(updated in review — the plan previously said "Command," but Rectangle's defaults use Control + Option)_.
-- Lives in the menu bar (macOS) / system tray near the clock (Windows); no dock/taskbar icon.
+- Global shortcuts identical across OSes, with only the modifier differing: **Control + Option on macOS ↔ Control + Alt on Windows** _(updated in review — the plan previously said "Command," but Rectangle's defaults use Control + Option)_. **[Ubuntu]** uses **Ctrl + Super** (§5.4).
+- Lives in the menu bar (macOS) / system tray near the clock (Windows) / top bar (Ubuntu); no dock/taskbar icon.
 - Optional launch at login.
 - Lightweight: fast startup, low idle memory/CPU.
-- Distributed by direct download (`.dmg` / `.exe`/`.msi`) — no App Store / Microsoft Store.
+- Distributed by direct download (`.dmg` / `.exe`/`.msi` / `.deb`) — no App Store / Microsoft Store.
 
 ## 3. Non-Goals (v1)
 
 - No App Store / Microsoft Store distribution (avoids sandbox limits that block cross-app window control).
 - **No paid code signing / notarization [review]** — the app ships unsigned; consequences and mitigations in §8 and §5.6.
 - **No auto-update in the baseline [review]** — manual reinstall is the default; OTA is an optional later add (§9).
-- No Linux support (the platform shim keeps the door open for later).
+- No Linux desktops other than **GNOME** **[Ubuntu]** (KDE, Xfce, … are out of scope; the platform shim keeps the door open).
 - **No cloud sync** — config is local **per machine**, so custom shortcuts do not sync between the author's Mac and PC (a possible future add).
 - No visual drag-to-define zone editor (possible v2).
 
@@ -43,7 +45,13 @@
 
 ## 4. Features & Default Shortcuts (v1)
 
-The full Rectangle menu, on both platforms. **Modifier mapping:** `⌥` (Option) → **Alt** and `⌘` (Command) → **Windows key** on Windows. Example: `⌃⌥←` on macOS = **Ctrl + Alt + ←** on Windows.
+The full Rectangle menu, on every platform. **Modifier mapping:** `⌥` (Option) → **Alt** and `⌘` (Command) → **Windows key** on Windows. The tables below are written in macOS form; for the other systems replace `⌃⌥`:
+
+| Platform | Default modifier | Left Half | Unbound by default |
+| --- | --- | --- | --- |
+| macOS | `⌃⌥` | `⌃⌥←` | — |
+| Windows | Ctrl + Alt + Shift | Ctrl + Alt + Shift + ← | Next / Previous Display, Maximize Height |
+| Ubuntu **[Ubuntu]** | Ctrl + Super | Ctrl + Super + ← | Next / Previous Display, Maximize Height |
 
 Repeating a **directional** shortcut **cycles** through sizes (e.g. Left → ½ → ⅔ → ⅓). See the state machine in §7.
 
@@ -70,7 +78,13 @@ Repeating a **directional** shortcut **cycles** through sizes (e.g. Left → ½ 
 | --- | --- | --- | --- |
 | First Third | `⌃⌥D` | First Two Thirds | `⌃⌥E` |
 | Center Third | `⌃⌥F` | Last Two Thirds | `⌃⌥T` |
-| Last Third | `⌃⌥G` | | |
+| Last Third | `⌃⌥G` | Center Two Thirds | — |
+
+Repeating First Third steps first → center → last; repeating Last Third steps last → center →
+first.
+
+On a landscape display these are full-height columns, ordered left to right. On a portrait display
+they are full-width rows, ordered top to bottom.
 
 **Sizing**
 
@@ -108,6 +122,8 @@ Repeating a **directional** shortcut **cycles** through sizes (e.g. Left → ½ 
 **Behavior notes [review]**
 
 - **Cycling:** repeating a directional shortcut cycles its sizes; the cycle resets when you act on a different window, or move/resize the current one by hand (see §7).
+- **Own window:** the app's settings window has a fixed size, and actions leave it alone.
+- **Menu:** one flat list in Rectangle's style, each action with a small preview of its layout. Move to Edge, Fourths, and Sixths stay submenus.
 - **Stubborn windows:** if a window can't be moved/resized (fixed-size, minimum-size, fullscreen, or an admin-elevated window on Windows), the app does its best and plays a **soft beep** if nothing could be done.
 - **Every shortcut is rebindable**; the editor **warns** if a combo is already used by another action or is reserved/refused by the OS.
 
@@ -136,10 +152,12 @@ The original plan put actions (`snap_left_half`, …) in the per-OS layer, which
 - **Display selection:** picks the display a window is on by **largest overlap**, not by which display a corner lands in.
 
 **Thin per-OS shim** (`#[cfg(target_os = …)]`) — ~5 methods, no logic:
-`focused_window()`, `frame(win)`, `set_frame(win, rect)`, `work_area(win)`, `displays()`, `identity(win)`.
+`focused_window()`, `frame(win)`, `set_frame(win, rect)`, `work_area(win)`, `displays()`, `identity(win)`, `is_own(win)`.
 
 - **macOS:** Accessibility API (`AXUIElement`) via `accessibility-sys` / `cocoa` / `core-graphics`. The shim owns the coordinate conversion: AX positions are top-left origin in **points**, while the work area (`NSScreen.visibleFrame`) is bottom-left origin — the shim converts both into one top-left, fraction-friendly space. Because everything is in **points**, mixing Retina and non-Retina displays needs no special handling.
 - **Windows:** Win32 (`GetForegroundWindow`, `GetWindowRect`, `SetWindowPos`, `MonitorFromWindow`, `GetMonitorInfo` → `rcWork`). Must declare **per-monitor-DPI-v2 awareness**, or Win32 reports scaled/virtualized coordinates on mixed-DPI setups (Win32 works in **physical pixels**).
+
+- **Linux / GNOME [Ubuntu]:** Wayland gives an ordinary app no way to move other apps' windows or grab global keys; only the compositor can. So the app ships a small **GNOME Shell extension** (`src-tauri/gnome-extension/`) that does the raw I/O and draws the top-bar menu, and the Rust shim calls it over **D-Bus** (`zbus`). The extension holds no placement logic.
 
 Requires macOS **Accessibility permission** (§8). Windows needs no special permission for user-level windows, but **cannot move elevated/admin windows** unless the app itself runs elevated — which it won't by choice (§8).
 
@@ -151,15 +169,18 @@ Requires macOS **Accessibility permission** (§8). Windows needs no special perm
 - **Known Windows conflicts with Ctrl + Alt [review]:**
   - **Ctrl + Alt + Arrow** rotates the screen on many **Intel-graphics** PCs → clashes with the Half shortcuts. Mitigation: turn those hotkeys off in Intel Graphics settings; rebinding is the fallback.
   - **Ctrl + Alt + letter** equals **AltGr** on some non-US keyboards → may type a character instead. Mitigation: rebind.
+- **Ubuntu [Ubuntu]:** shortcuts are grabbed by the GNOME extension, not the plugin (which only works through X11). The defaults are **Ctrl + Super**, because GNOME already uses Ctrl+Alt+Arrow for workspaces. GNOME holds Ctrl+Super+D for "show desktop"; the app takes it over for First Third, and Super+D keeps working.
 - The shortcut editor **validates** bindings: rejects combos already used by another action, and detects combos the OS refuses to register.
 
 ### 5.5 Tray / Menu Bar Icon
 
 Built into Tauri (`tauri::tray::TrayIconBuilder`). Renders in the macOS menu bar and the Windows system tray near the clock. The tray menu mirrors §4.
 
+**[Ubuntu]** Tauri's Linux tray can't show layout icons beside right-aligned shortcuts, so the GNOME extension draws the menu itself. A minimal Tauri tray appears only while the extension isn't loaded.
+
 ### 5.6 Packaging & Distribution — signing decision [review]
 
-- **Build:** Tauri bundler → `.dmg` (macOS), `.msi` (WiX) and/or `.exe` (NSIS) (Windows), configured in `tauri.conf.json`.
+- **Build:** Tauri bundler → `.dmg` (macOS), `.msi` (WiX) and/or `.exe` (NSIS) (Windows), `.deb` (Ubuntu), configured in `tauri.conf.json`.
 - **No paid code signing in v1** — the author is the only user and isn't buying certificates yet. Consequences:
   - **macOS:** Gatekeeper shows an "unidentified developer" warning on first launch (right-click → **Open** to bypass). More importantly, Accessibility permission is tied to the app's identity, so it **resets on each reinstall/update** — see §8.
   - **Windows:** SmartScreen shows "Windows protected your PC" on first run (**More info → Run anyway**).
@@ -173,10 +194,10 @@ Built into Tauri (`tauri::tray::TrayIconBuilder`). Renders in the macOS menu bar
 jc-grid-manager/
 ├── src/                          # TypeScript / React frontend
 │   ├── components/
-│   │   ├── TrayMenu.tsx
 │   │   ├── ShortcutEditor.tsx
 │   │   ├── SettingsWindow.tsx
-│   │   └── FirstRun.tsx          # macOS Accessibility onboarding
+│   │   ├── FirstRun.tsx          # macOS Accessibility onboarding
+│   │   └── LinuxSetup.tsx        # GNOME extension onboarding
 │   ├── lib/tauriBridge.ts        # typed wrappers around invoke()
 │   └── main.tsx
 ├── src-tauri/
@@ -185,13 +206,18 @@ jc-grid-manager/
 │   │   ├── core/                 # shared, platform-agnostic (pure, testable)
 │   │   │   ├── geometry.rs       # fraction-based target rectangles
 │   │   │   ├── state.rs          # snap state machine (cycle + restore)
+│   │   │   ├── preview.rs        # layout preview icons
 │   │   │   └── actions.rs        # action → geometry mapping
 │   │   ├── platform/
 │   │   │   ├── mod.rs            # Platform trait (the ~5 I/O methods)
 │   │   │   ├── macos.rs          # AXUIElement shim   (cfg-gated)
-│   │   │   └── windows.rs        # Win32 shim         (cfg-gated)
+│   │   │   ├── windows.rs        # Win32 shim         (cfg-gated)
+│   │   │   └── linux.rs          # D-Bus client for the GNOME extension (cfg-gated)
+│   │   ├── tray.rs, tray/        # menu: native (macOS / Windows), gnome (Ubuntu)
+│   │   ├── hotkeys.rs            # shortcut registration per OS
 │   │   ├── shortcuts.rs          # registration + modifier resolution + conflict checks
 │   │   └── config.rs            # local per-machine config (JSON/TOML)
+│   ├── gnome-extension/          # runs inside GNOME Shell (Ubuntu)
 │   ├── Cargo.toml
 │   ├── tauri.conf.json
 │   └── icons/
@@ -206,7 +232,7 @@ jc-grid-manager/
 **Flow**
 
 1. **Launch** → Rust core starts, tray icon appears, shortcuts register from saved config (or defaults on first run).
-2. **Shortcut pressed** → `tauri-plugin-global-shortcut` fires → resolves to a named action.
+2. **Shortcut pressed** → `tauri-plugin-global-shortcut` (or, on Ubuntu, the GNOME extension) fires → resolves to a named action.
 3. **Dispatch** → the core reads the focused window + its display's work area (via the shim), runs the state machine, computes the target rect (as fractions), and calls `set_frame`.
 4. **Settings change** → frontend `invoke()` → core updates + persists local config → re-registers affected shortcuts.
 
@@ -237,6 +263,8 @@ Invalidation is therefore **automatic** — no OS move/resize listeners. If the 
 
 **Windows:** no special permission for user-level windows. **Admin/elevated windows can't be moved** (the app won't run elevated by choice); they simply won't respond — a **soft beep** signals it.
 
+**Ubuntu [Ubuntu]:** no permission prompt, but the companion GNOME extension must be installed once. The first-run screen installs and enables it, then asks the user to **log out and back in**, because GNOME only loads new extensions at login. The same applies after an update that changes the extension.
+
 **Stubborn windows generally** (fixed-size, minimum-size, fullscreen, elevated): best-effort; **soft beep** when nothing could be done.
 
 **Launch at login:** Tauri autostart plugin (`tauri-plugin-autostart`), toggleable in settings.
@@ -266,7 +294,9 @@ Invalidation is therefore **automatic** — no OS move/resize listeners. If the 
 - **Windows Ctrl + Alt conflicts** — Intel screen-rotation and AltGr; mitigated by disabling those hotkeys + rebinding.
 - **Display-move shortcuts on Windows** — `⌃⌥⌘←/→` maps to Ctrl + Alt + Win, which brushes Windows' own Win + Arrow snapping; verify and rebind if needed.
 - **Cross-machine shortcut sync** — out of scope now (config is local); a future cloud-sync could make custom binds match across machines.
-- **Visual zone editor, per-app rules, Linux support** — possible v2+ (the shim keeps Linux open).
+- **Visual zone editor, per-app rules, other Linux desktops** — possible v2+.
+- **GNOME upgrades [Ubuntu]** — the extension declares the GNOME Shell versions it supports (`metadata.json`, currently 46–50), so each new GNOME release needs a check and a bump.
+- **Portrait displays** — Thirds and Two Thirds stack vertically on them; Fourths and Sixths don't yet.
 - **Name clearance** — only if publicly released (§0).
 
 ---
@@ -281,7 +311,8 @@ Invalidation is therefore **automatic** — no OS move/resize listeners. If the 
 | Core logic | Rust — **shared pure core** (geometry + state machine) over a **thin per-OS I/O shim** |
 | macOS window control | Accessibility API (`AXUIElement`) via `cocoa` / `core-graphics` / `accessibility-sys` |
 | Windows window control | Win32 via `windows-rs` (per-monitor-DPI-v2 aware) |
-| Global shortcuts | `tauri-plugin-global-shortcut` — **⌃⌥ on macOS / Ctrl+Alt on Windows**, fully rebindable |
+| Ubuntu window control **[Ubuntu]** | Bundled GNOME Shell extension over D-Bus (`zbus`) |
+| Global shortcuts | `tauri-plugin-global-shortcut` (macOS / Windows), the GNOME extension (Ubuntu) — **⌃⌥ / Ctrl+Alt+Shift / Ctrl+Super**, fully rebindable |
 | Tray icon | Tauri built-in tray API |
-| Packaging | Tauri bundler → `.dmg` (macOS), `.msi`/`.exe` (Windows) — **unsigned in v1** |
+| Packaging | Tauri bundler → `.dmg` (macOS), `.msi`/`.exe` (Windows), `.deb` (Ubuntu) — **unsigned in v1** |
 | Distribution | Direct download; **manual reinstall** default, **optional OTA** later |

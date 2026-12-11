@@ -2,6 +2,8 @@
 
 Vertical-slice issues derived from [`docs/idea.md`](../idea.md). Each file is **self-contained**: an LLM agent can pick up a single issue, implement just that slice, and stop.
 
+> These issues cover the original macOS and Windows build. Ubuntu (GNOME) support was added afterwards without issue files; see [`docs/idea.md`](../idea.md) for the design and [`docs/install.md`](../install.md#ubuntu) for setup.
+
 ## How an agent should use these
 
 1. Pick an issue whose **Depends on** items are all done.
