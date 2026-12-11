@@ -12,6 +12,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 use zbus::blocking::Connection;
@@ -167,7 +168,7 @@ static WANTED: Mutex<Vec<Shortcut>> = Mutex::new(Vec::new());
 pub fn register(shortcut: Shortcut) -> Result<(), String> {
     let accelerator =
         accelerator(&shortcut).ok_or_else(|| "that key isn't supported on Linux".to_string())?;
-    if is_available() && !bridge()?.grab_accelerator(&accelerator).map_err(call_error)? {
+    if is_available() && !grab(bridge()?, &accelerator).map_err(call_error)? {
         return Err(format!(
             "{accelerator} is already used by GNOME or an extension"
         ));
@@ -177,6 +178,86 @@ pub fn register(shortcut: Shortcut) -> Result<(), String> {
         wanted.push(shortcut);
     }
     Ok(())
+}
+
+/// GNOME binds this as one of its "show desktop" shortcuts. The app takes it for First Third;
+/// Super+D still shows the desktop.
+const CTRL_SUPER_D: &str = "<Control><Super>d";
+
+/// Ask the extension for `accelerator`. `Ok(false)` means something else holds it.
+fn grab(b: &BridgeProxyBlocking, accelerator: &str) -> zbus::Result<bool> {
+    if b.grab_accelerator(accelerator)? {
+        return Ok(true);
+    }
+    if accelerator != CTRL_SUPER_D {
+        return Ok(false);
+    }
+    match release_ctrl_super_d() {
+        Ok(true) => {}
+        Ok(false) => return Ok(false),
+        Err(e) => {
+            eprintln!("[jc-grid-manager] could not free {CTRL_SUPER_D}: {e}");
+            return Ok(false);
+        }
+    }
+    // GNOME picks up the setting change a moment later.
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(50));
+        if b.grab_accelerator(accelerator)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Remove Ctrl+Super+D from GNOME's "show desktop" shortcuts. `Ok(false)` if it wasn't there.
+fn release_ctrl_super_d() -> Result<bool, String> {
+    const SCHEMA: &str = "org.gnome.desktop.wm.keybindings";
+    let current = gsettings(&["get", SCHEMA, "show-desktop"])?;
+    let Some(updated) = without_ctrl_super_d(&current) else {
+        return Ok(false);
+    };
+    gsettings(&["set", SCHEMA, "show-desktop", &updated])?;
+    println!("[jc-grid-manager] took Ctrl+Super+D from GNOME's show-desktop shortcuts");
+    Ok(true)
+}
+
+/// A `gsettings get` list of accelerators minus any spelling of Ctrl+Super+D, or `None` if there
+/// was none to remove.
+fn without_ctrl_super_d(list: &str) -> Option<String> {
+    let is_ctrl_super_d = |item: &str| {
+        let item = item
+            .trim_matches('\'')
+            .to_ascii_lowercase()
+            .replace("<primary>", "<control>")
+            .replace("<ctrl>", "<control>");
+        item == "<control><super>d" || item == "<super><control>d"
+    };
+    let items: Vec<&str> = list_items(list).collect();
+    let kept: Vec<&str> = items
+        .iter()
+        .copied()
+        .filter(|item| !is_ctrl_super_d(item))
+        .collect();
+    if kept.len() == items.len() {
+        None
+    } else if kept.is_empty() {
+        Some("@as []".to_string())
+    } else {
+        Some(format!("[{}]", kept.join(", ")))
+    }
+}
+
+/// The quoted entries of a GVariant string array as printed by `gsettings get`.
+fn list_items(list: &str) -> impl Iterator<Item = &str> {
+    list.trim()
+        .trim_start_matches("@as")
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
 }
 
 pub fn unregister(shortcut: Shortcut) {
@@ -197,7 +278,7 @@ fn grab_wanted() {
     let wanted = WANTED.lock().unwrap().clone();
     let Ok(b) = bridge() else { return };
     for accelerator in wanted.iter().filter_map(accelerator) {
-        match b.grab_accelerator(&accelerator) {
+        match grab(b, &accelerator) {
             Ok(true) => {}
             Ok(false) => eprintln!(
                 "[jc-grid-manager] {accelerator} is already used by GNOME or an extension"
@@ -254,7 +335,7 @@ pub fn on_focus_changed(handler: impl Fn() + Send + 'static) {
     });
 }
 
-/// The GTK accelerator string for `shortcut` (e.g. `<Control><Alt><Super>Left`), or `None` for a
+/// The GTK accelerator string for `shortcut` (e.g. `<Control><Super>Left`), or `None` for a
 /// key with no known keysym name.
 fn accelerator(shortcut: &Shortcut) -> Option<String> {
     let mut out = String::new();
@@ -366,22 +447,24 @@ pub fn install_extension() -> Result<(), String> {
 
     // Edit the setting directly: `gnome-extensions enable` rejects an extension the running
     // shell hasn't discovered yet.
-    let gsettings = |args: &[&str]| {
-        let out = Command::new("gsettings")
-            .args(args)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
-    };
     let current = gsettings(&["get", "org.gnome.shell", "enabled-extensions"])?;
     if let Some(updated) = with_extension_enabled(&current, EXTENSION_UUID) {
         gsettings(&["set", "org.gnome.shell", "enabled-extensions", &updated])?;
     }
     Ok(())
+}
+
+/// Run `gsettings`, returning its trimmed output.
+fn gsettings(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("gsettings")
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// Append `uuid` to a GVariant string array as printed by `gsettings get`. `None` if it's
@@ -414,12 +497,12 @@ mod tests {
     #[test]
     fn accelerator_uses_gtk_syntax() {
         let shortcut = Shortcut::new(
-            Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER),
+            Some(Modifiers::CONTROL | Modifiers::SUPER),
             Code::ArrowLeft,
         );
         assert_eq!(
             accelerator(&shortcut).as_deref(),
-            Some("<Control><Alt><Super>Left")
+            Some("<Control><Super>Left")
         );
     }
 
@@ -446,6 +529,20 @@ mod tests {
                 assert!(accelerator(&bind.to_shortcut()).is_some(), "{action:?}");
             }
         }
+    }
+
+    #[test]
+    fn only_ctrl_super_d_is_taken_from_show_desktop() {
+        assert_eq!(
+            without_ctrl_super_d("['<Primary><Super>d', '<Primary><Alt>d', '<Super>d']").as_deref(),
+            Some("['<Primary><Alt>d', '<Super>d']")
+        );
+        assert_eq!(
+            without_ctrl_super_d("['<Super><Control>D']").as_deref(),
+            Some("@as []")
+        );
+        assert_eq!(without_ctrl_super_d("['<Super>d']"), None);
+        assert_eq!(without_ctrl_super_d("@as []"), None);
     }
 
     #[test]

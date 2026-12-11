@@ -11,10 +11,10 @@ export const IS_MAC =
 export const IS_LINUX = typeof navigator !== "undefined" && /Linux/i.test(navigator.platform);
 
 /** What the platform calls the ⌘ / ⊞ key. */
-export const SUPER_LABEL = IS_MAC ? "Command" : IS_LINUX ? "Super" : "Win";
+const SUPER_LABEL = IS_MAC ? "Command" : IS_LINUX ? "Super" : "Win";
 
 /** The base-modifier label for the running platform (idea.md §4). */
-export const BASE_MODIFIER_LABEL = IS_MAC ? "⌃⌥" : "Ctrl+Alt";
+export const BASE_MODIFIER_LABEL = IS_MAC ? "⌃⌥" : IS_LINUX ? "Ctrl+Super" : "Ctrl+Alt";
 
 const KEY_GLYPHS: Record<string, string> = {
   ArrowLeft: "←",
@@ -44,15 +44,19 @@ export function keyLabel(code: string): string {
 
 /** Format a chord for display, e.g. `⌃⌥←` (macOS) or `Ctrl+Alt+←` (Windows / Linux). */
 export function formatBind(bind: Bind): string {
+  const ctrl = bind.base_modifier || bind.ctrl;
+  const alt = bind.base_modifier || bind.alt;
   if (IS_MAC) {
     let out = "";
-    if (bind.base_modifier) out += "⌃⌥";
+    if (ctrl) out += "⌃";
+    if (alt) out += "⌥";
     if (bind.shift) out += "⇧";
     if (bind.super) out += "⌘";
     return out + keyLabel(bind.code);
   }
   const parts: string[] = [];
-  if (bind.base_modifier) parts.push("Ctrl", "Alt");
+  if (ctrl) parts.push("Ctrl");
+  if (alt) parts.push("Alt");
   if (bind.shift) parts.push("Shift");
   if (bind.super) parts.push(SUPER_LABEL);
   parts.push(keyLabel(bind.code));

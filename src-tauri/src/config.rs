@@ -554,7 +554,7 @@ pub struct PlatformNotice {
 /// use a Ctrl+Alt+Shift base (see [`crate::shortcuts::default_bind`]) to dodge the bare-Ctrl+Alt
 /// AltGr / Intel-rotation traps, so these explain that choice and note that the arrow-reuse binds
 /// (Displays, Maximize Height) ship unbound — each with a "record it here" nudge. Linux gets the
-/// equivalent note for its Ctrl+Alt+Super base. Empty on macOS, so the frontend renders nothing.
+/// equivalent note for its Ctrl+Super defaults. Empty on macOS, so the frontend renders nothing.
 #[tauri::command]
 pub fn get_platform_notices() -> Vec<PlatformNotice> {
     #[cfg(target_os = "windows")]
@@ -579,15 +579,15 @@ fn linux_notices() -> Vec<PlatformNotice> {
     };
     vec![
         notice(
-            "Linux shortcuts use Ctrl+Alt+Super",
-            "GNOME already uses Ctrl+Alt+Arrow to switch workspaces and Ctrl+Alt+D / T for the \
-             desktop and terminal, so the defaults add the Super key. GNOME refuses a shortcut \
-             that is already taken, including by another tiling extension.",
+            "Linux shortcuts use Ctrl+Super",
+            "GNOME already uses Ctrl+Alt+Arrow to switch workspaces, so the defaults use \
+             Ctrl+Super. The app takes Ctrl+Super+D over from GNOME for First Third; Super+D \
+             still shows the desktop. GNOME refuses a shortcut that is already taken, including \
+             by another tiling extension.",
         ),
         notice(
             "Next / Previous Display and Maximize Height are unbound",
-            "A distinct default would be a five-key combo. Run them from the tray menu, or record \
-             a combo of your choice below.",
+            "Run them from the top-bar menu, or record a combo of your choice below.",
         ),
     ]
 }

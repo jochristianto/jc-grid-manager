@@ -16,7 +16,7 @@ import {
   type BindingInfo,
   type PlatformNotice,
 } from "../lib/tauriBridge";
-import { BASE_MODIFIER_LABEL, SUPER_LABEL, formatBind } from "../lib/format";
+import { BASE_MODIFIER_LABEL, formatBind } from "../lib/format";
 
 // Grouping mirrors §4 (and the tray menu). Action ids are the stable Rust `Action::id` values.
 const GROUPS: { title: string; actions: string[] }[] = [
@@ -116,8 +116,11 @@ export function ShortcutEditor() {
       }
       if (SUPER_KEYS.has(e.key)) superHeld = true;
       if (MODIFIER_KEYS.has(e.key)) return; // wait for the actual key
+      const base = e.ctrlKey && e.altKey;
       const bind: Bind = {
-        base_modifier: e.ctrlKey && e.altKey,
+        base_modifier: base,
+        ctrl: e.ctrlKey && !base,
+        alt: e.altKey && !base,
         shift: e.shiftKey,
         super: e.metaKey || superHeld,
         code: e.code,
@@ -170,8 +173,8 @@ export function ShortcutEditor() {
         </button>
       </div>
       <p className="hint">
-        Click <b>Record</b>, then press a combo — the base modifier is {BASE_MODIFIER_LABEL}; add
-        Shift or the {SUPER_LABEL} key as you like. Press Esc to cancel.
+        Click <b>Record</b>, then press a combo. The defaults start with {BASE_MODIFIER_LABEL}.
+        Press Esc to cancel.
       </p>
       {globalError && <p className="error">{globalError}</p>}
 

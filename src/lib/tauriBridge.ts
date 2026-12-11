@@ -9,6 +9,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /** A platform-neutral chord, serialized exactly as the Rust `Bind` (issue 020). */
 export interface Bind {
   base_modifier: boolean;
+  /** Control or Alt on their own, for chords that don't use the Ctrl+Alt base. */
+  ctrl: boolean;
+  alt: boolean;
   shift: boolean;
   super: boolean;
   /** W3C UI Events key code, e.g. `"ArrowLeft"`, `"KeyH"`. */
