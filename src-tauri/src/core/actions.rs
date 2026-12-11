@@ -66,6 +66,7 @@ pub enum Action {
     CenterThird,
     LastThird,
     FirstTwoThirds,
+    CenterTwoThirds,
     LastTwoThirds,
     // Sizing
     Maximize,
@@ -99,7 +100,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in menu order. Source of truth for iteration (registration, tray menu).
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 38] = [
         Action::LeftHalf,
         Action::RightHalf,
         Action::TopHalf,
@@ -113,6 +114,7 @@ impl Action {
         Action::CenterThird,
         Action::LastThird,
         Action::FirstTwoThirds,
+        Action::CenterTwoThirds,
         Action::LastTwoThirds,
         Action::Maximize,
         Action::AlmostMaximize,
@@ -156,6 +158,7 @@ impl Action {
             Action::CenterThird => "center-third",
             Action::LastThird => "last-third",
             Action::FirstTwoThirds => "first-two-thirds",
+            Action::CenterTwoThirds => "center-two-thirds",
             Action::LastTwoThirds => "last-two-thirds",
             Action::Maximize => "maximize",
             Action::AlmostMaximize => "almost-maximize",
@@ -199,6 +202,7 @@ impl Action {
             Action::CenterThird => "Center Third",
             Action::LastThird => "Last Third",
             Action::FirstTwoThirds => "First Two Thirds",
+            Action::CenterTwoThirds => "Center Two Thirds",
             Action::LastTwoThirds => "Last Two Thirds",
             Action::Maximize => "Maximize",
             Action::AlmostMaximize => "Almost Maximize",
@@ -244,10 +248,11 @@ impl Action {
         Action::ALL.into_iter().find(|a| a.id() == id)
     }
 
-    /// Number of size-cycle steps: the four directional halves cycle ½→⅔→⅓ (3); every other
-    /// action is a single, direct placement (1). Drives the snap state machine (§7).
+    /// Number of steps when the shortcut is repeated: the four directional halves cycle sizes
+    /// ½→⅔→⅓, First and Last Third walk across the three thirds (3); every other action is a
+    /// single, direct placement (1). Drives the snap state machine (§7).
     pub fn cycle_len(self) -> usize {
-        if self.as_half().is_some() {
+        if self.as_half().is_some() || matches!(self, Action::FirstThird | Action::LastThird) {
             3
         } else {
             1

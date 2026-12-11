@@ -1,7 +1,7 @@
 [package]
 name = "jc-grid-manager"
-version = "0.2.0"
-description = "A native menu-bar / system-tray window manager for macOS and Windows."
+version = "0.3.0"
+description = "A native menu-bar / system-tray window manager for macOS, Windows, and Ubuntu."
 authors = ["Jonathan Christianto"]
 edition = "2021"
 
@@ -39,6 +39,10 @@ core-foundation-sys = "0.8"
 core-graphics = "0.24"
 cocoa = "0.26"
 objc = "0.2"
+
+# Linux: window control + global shortcuts via the GNOME Shell extension, over D-Bus
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
 
 # Windows: window control via Win32 (issue 025)
 [target.'cfg(target_os = "windows")'.dependencies]

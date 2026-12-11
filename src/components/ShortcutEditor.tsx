@@ -24,7 +24,7 @@ const GROUPS: { title: string; actions: string[] }[] = [
   { title: "Corners", actions: ["top-left", "top-right", "bottom-left", "bottom-right"] },
   {
     title: "Thirds",
-    actions: ["first-third", "center-third", "last-third", "first-two-thirds", "last-two-thirds"],
+    actions: ["first-third", "center-third", "last-third", "first-two-thirds", "center-two-thirds", "last-two-thirds"],
   },
   {
     title: "Sizing",
@@ -46,7 +46,21 @@ const GROUPS: { title: string; actions: string[] }[] = [
   },
 ];
 
-const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
+// WebKitGTK reports the Super key as "Super" (or "OS") rather than "Meta".
+const SUPER_KEYS = new Set(["Meta", "Super", "OS"]);
+const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", ...SUPER_KEYS]);
+
+/** A tiny screen showing where the action puts the window — same artwork as the tray menu. */
+function ActionIcon({ shapes }: { shapes: BindingInfo["preview"] }) {
+  return (
+    <svg className="s-icon" viewBox="0 0 32 24" aria-hidden="true">
+      <rect className="s-icon-screen" x="1" y="1" width="30" height="22" />
+      {shapes.map(([x, y, width, height], i) => (
+        <rect className="s-icon-block" key={i} x={x + 2} y={y + 2} width={width} height={height} />
+      ))}
+    </svg>
+  );
+}
 
 export function ShortcutEditor() {
   const [byId, setById] = useState<Map<string, BindingInfo> | null>(null);
@@ -73,7 +87,7 @@ export function ShortcutEditor() {
     };
   }, [refresh]);
 
-  // Platform-specific conflict warnings (issue 027) — Windows only; empty elsewhere.
+  // Platform-specific conflict warnings (issue 027) — Windows / Linux; empty on macOS.
   useEffect(() => {
     let active = true;
     getPlatformNotices()
@@ -99,6 +113,11 @@ export function ShortcutEditor() {
   useEffect(() => {
     if (!recording) return;
     const action = recording;
+    // WebKitGTK doesn't reliably set `metaKey` for Super, so track the key ourselves.
+    let superHeld = false;
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (SUPER_KEYS.has(e.key)) superHeld = false;
+    };
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -107,11 +126,15 @@ export function ShortcutEditor() {
         setRecording(null);
         return;
       }
+      if (SUPER_KEYS.has(e.key)) superHeld = true;
       if (MODIFIER_KEYS.has(e.key)) return; // wait for the actual key
+      const base = e.ctrlKey && e.altKey;
       const bind: Bind = {
-        base_modifier: e.ctrlKey && e.altKey,
+        base_modifier: base,
+        ctrl: e.ctrlKey && !base,
+        alt: e.altKey && !base,
         shift: e.shiftKey,
-        super: e.metaKey,
+        super: e.metaKey || superHeld,
         code: e.code,
       };
       setRecording(null);
@@ -122,7 +145,11 @@ export function ShortcutEditor() {
         .catch((err) => setRowErrors((m) => ({ ...m, [action]: errorMessage(err) })));
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
   }, [recording, refresh, clearRowError]);
 
   async function resetOne(action: string) {
@@ -158,8 +185,8 @@ export function ShortcutEditor() {
         </button>
       </div>
       <p className="hint">
-        Click <b>Record</b>, then press a combo — the base modifier is {BASE_MODIFIER_LABEL}; add
-        Shift or the Command/Win key as you like. Press Esc to cancel.
+        Click <b>Record</b>, then press a combo. The defaults start with {BASE_MODIFIER_LABEL}.
+        Press Esc to cancel.
       </p>
       {globalError && <p className="error">{globalError}</p>}
 
@@ -179,6 +206,7 @@ export function ShortcutEditor() {
             const isRecording = recording === action;
             return (
               <div className="shortcut-row" key={action}>
+                <ActionIcon shapes={info.preview} />
                 <span className="s-label">{info.label}</span>
                 <span className={info.bind ? "s-combo" : "s-combo none"}>
                   {isRecording ? "Press keys…" : info.bind ? formatBind(info.bind) : "None"}

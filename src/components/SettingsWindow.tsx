@@ -7,6 +7,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GeneralSection } from "./GeneralSection";
 import { ShortcutEditor } from "./ShortcutEditor";
+import { IS_LINUX } from "../lib/format";
+import { onShowAbout } from "../lib/tauriBridge";
 
 type Tab = "shortcuts" | "general" | "about";
 
@@ -20,6 +22,13 @@ const PROJECT_URL = "https://github.com/jochristianto/jc-grid-manager";
 
 export function SettingsWindow() {
   const [tab, setTab] = useState<Tab>("shortcuts");
+
+  useEffect(() => {
+    const unlisten = onShowAbout(() => setTab("about"));
+    return () => {
+      void unlisten.then((un) => un());
+    };
+  }, []);
 
   return (
     <div className="settings">
@@ -63,8 +72,9 @@ function AboutSection() {
       <p className="app-name">JC Grid Manager</p>
       <p className="muted">Version {version || "…"}</p>
       <p className="note">
-        An unsigned personal build — macOS may warn on first launch (right-click the app → Open),
-        and it needs Accessibility permission to move windows.
+        {IS_LINUX
+          ? "A personal build — it moves windows through its companion GNOME Shell extension."
+          : "An unsigned personal build — macOS may warn on first launch (right-click the app → Open), and it needs Accessibility permission to move windows."}
       </p>
       <button className="link" onClick={() => openUrl(PROJECT_URL).catch(() => {})}>
         View project on GitHub

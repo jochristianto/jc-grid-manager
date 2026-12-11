@@ -104,6 +104,12 @@ impl Platform for MacPlatform {
         // Owning-app bundle id + display name, resolved from the window's process id (§4).
         unsafe { window_identity(win.0) }
     }
+
+    fn is_own(&self, win: &Self::Window) -> bool {
+        let mut pid: i32 = 0;
+        let found = unsafe { AXUIElementGetPid(win.0, &mut pid) } == kAXErrorSuccess;
+        found && u32::try_from(pid) == Ok(std::process::id())
+    }
 }
 
 /// Owning-application identity of the app that owns `window` (idea.md §4 ignore list): its bundle

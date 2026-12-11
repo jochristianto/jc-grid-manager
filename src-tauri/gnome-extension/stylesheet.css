@@ -1,0 +1,23 @@
+/* Compact rows, so the whole list fits like a desktop menu. */
+.jc-menu .popup-menu-item.jc-item {
+    padding-top: 3px;
+    padding-bottom: 3px;
+    min-height: 20px;
+}
+
+.jc-menu .popup-separator-menu-item {
+    padding-top: 1px;
+    padding-bottom: 1px;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.jc-icon {
+    width: 18px;
+    height: 13px;
+    margin-right: 4px;
+}
+
+.jc-hint {
+    margin-left: 32px;
+}

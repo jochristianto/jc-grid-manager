@@ -9,6 +9,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /** A platform-neutral chord, serialized exactly as the Rust `Bind` (issue 020). */
 export interface Bind {
   base_modifier: boolean;
+  /** Control or Alt on their own, for chords that don't use the Ctrl+Alt base. */
+  ctrl: boolean;
+  alt: boolean;
   shift: boolean;
   super: boolean;
   /** W3C UI Events key code, e.g. `"ArrowLeft"`, `"KeyH"`. */
@@ -37,6 +40,8 @@ export interface BindingInfo {
   label: string;
   bind: Bind | null;
   is_default: boolean;
+  /** Filled rectangles `[x, y, width, height]` of the preview icon, on a 28×20 screen. */
+  preview: [number, number, number, number][];
 }
 
 /** Frontmost app + ignore state (issue 022). */
@@ -110,6 +115,11 @@ export function toggleIgnoreCurrentApp(): Promise<IgnoreStatus> {
 /** Subscribe to backend `bindings-changed`; resolves to the unlisten fn. */
 export function onBindingsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(EVENT_BINDINGS_CHANGED, () => handler());
+}
+
+/** Subscribe to the top-bar menu's "About" row (Linux); resolves to the unlisten fn. */
+export function onShowAbout(handler: () => void): Promise<UnlistenFn> {
+  return listen("show-about", () => handler());
 }
 
 /** macOS Accessibility permission state (issue 030). Always `"trusted"` off macOS. */

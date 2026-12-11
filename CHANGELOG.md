@@ -1,10 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0](https://github.com/jochristianto/jc-grid-manager/compare/v0.2.0...v0.3.0) (2026-12-11)
 
+### Features
+
+* **linux:** Ubuntu (GNOME) support, including Wayland, through a bundled GNOME Shell extension; default shortcuts use Ctrl+Super; packaged as a `.deb`
+* **ui:** layout preview icons next to every action in the tray menu and the Shortcuts tab
+* **tray:** flat Rectangle-style menu; on Linux it is drawn by the GNOME extension, with icons on the left and right-aligned shortcuts
+* **core:** add Center Two Thirds action
+* **core:** repeating First Third or Last Third cycles through the thirds, as in Rectangle
+* **ui:** the settings window has a fixed size, and shortcuts and menu actions leave it alone
 
 ### Bug Fixes
 
+* **core:** Thirds and Two Thirds now stack vertically (full width) on portrait displays instead of splitting them into narrow columns
 * **windows:** default shortcuts now use a Ctrl+Alt+Shift base so they no longer collide with AltGr, Intel screen-rotation hotkeys, or third-party Ctrl+Alt binds (e.g. a "new desktop" grab on Ctrl+Alt+D); Next/Previous Display and Maximize Height ship unbound on Windows (tray-reachable, rebindable) to avoid five-key combos
 
 ## [0.2.0](https://github.com/jochristianto/jc-grid-manager/compare/v0.1.0...v0.2.0) (2026-07-08)

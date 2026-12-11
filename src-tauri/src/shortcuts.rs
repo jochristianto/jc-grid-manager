@@ -12,11 +12,12 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 use crate::core::actions::Action;
 
 /// A platform-neutral key binding. `base_modifier` is the app's base chord (Control+Option /
-/// Ctrl+Alt); `extra` adds Shift and/or Super (⌘ on macOS, ⊞ Win on Windows); `code` is the key.
+/// Ctrl+Alt); `extra` adds Shift and/or Super (⌘ on macOS, ⊞ Win on Windows), or Control / Alt
+/// on their own for chords that don't use the base; `code` is the key.
 ///
 /// Serialized (config file + IPC, issue 020) as a stable, hand-editable shape rather than the
 /// plugin's internal enums: `{ "base_modifier": true, "shift": false, "super": false,
-/// "code": "ArrowLeft" }`. `code` uses the W3C UI Events key-code names (`Code`'s `Display` /
+/// "code": "ArrowLeft" }` (plus optional `"ctrl"` / `"alt"`). `code` uses the W3C UI Events key-code names (`Code`'s `Display` /
 /// `FromStr`), so the JSON survives plugin upgrades and a person can edit it (idea.md §9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "BindRepr", try_from = "BindRepr")]
@@ -26,11 +27,15 @@ pub struct Bind {
     pub code: Code,
 }
 
-/// The serialized shape of a [`Bind`] (see its docs). `extra` is split into explicit `shift` /
-/// `super` flags so the JSON is self-describing and forward-compatible.
+/// The serialized shape of a [`Bind`] (see its docs). `extra` is split into explicit flags so
+/// the JSON is self-describing and forward-compatible.
 #[derive(Serialize, Deserialize)]
 struct BindRepr {
     base_modifier: bool,
+    #[serde(default)]
+    ctrl: bool,
+    #[serde(default)]
+    alt: bool,
     #[serde(default)]
     shift: bool,
     #[serde(default, rename = "super")]
@@ -42,6 +47,8 @@ impl From<Bind> for BindRepr {
     fn from(bind: Bind) -> Self {
         BindRepr {
             base_modifier: bind.base_modifier,
+            ctrl: bind.extra.contains(Modifiers::CONTROL),
+            alt: bind.extra.contains(Modifiers::ALT),
             shift: bind.extra.contains(Modifiers::SHIFT),
             super_key: bind.extra.contains(Modifiers::SUPER),
             code: bind.code.to_string(),
@@ -58,6 +65,12 @@ impl TryFrom<BindRepr> for Bind {
             .parse::<Code>()
             .map_err(|_| format!("unrecognized key code {:?}", repr.code))?;
         let mut extra = Modifiers::empty();
+        if repr.ctrl {
+            extra |= Modifiers::CONTROL;
+        }
+        if repr.alt {
+            extra |= Modifiers::ALT;
+        }
         if repr.shift {
             extra |= Modifiers::SHIFT;
         }
@@ -106,8 +119,10 @@ impl Bind {
     /// discoverability hint (issue 024). Modifier order follows the macOS convention ⌃⌥⇧⌘.
     pub fn hint(self) -> String {
         let mut s = String::new();
-        if self.base_modifier {
+        if self.base_modifier || self.extra.contains(Modifiers::CONTROL) {
             s.push('⌃');
+        }
+        if self.base_modifier || self.extra.contains(Modifiers::ALT) {
             s.push('⌥');
         }
         if self.extra.contains(Modifiers::SHIFT) {
@@ -153,10 +168,15 @@ fn key_symbol(code: Code) -> String {
 /// Ctrl+Alt+<letter> (e.g. a "new desktop" bind on Ctrl+Alt+D) — so Shift keeps the defaults clear
 /// of those (issue 027).
 ///
+/// Linux uses **Ctrl+Super** instead of the base chord: GNOME already binds Ctrl+Alt+Arrow to
+/// workspaces and Ctrl+Alt+D / T to desktop / terminal, and it refuses to grab a chord that is
+/// taken. Ctrl+Super is free for every default key except D, which GNOME has as one of its "show
+/// desktop" shortcuts; the platform shim takes that one over (Super+D keeps working).
+///
 /// Three actions reuse the arrow keys and were kept distinct from the Halves by an extra modifier
 /// (Next/Previous Display via Super, Maximize Height via Shift). Once Shift is folded into the
 /// base chord, keeping them distinct would need the Windows key on top — a five-key combo — so on
-/// Windows they ship **unbound**: reachable from the tray menu and rebindable (issue 020), just
+/// Windows and Linux they ship **unbound**: reachable from the tray menu and rebindable (issue 020), just
 /// without a default shortcut.
 ///
 /// [`Bind`]/[`Bind::to_shortcut`] are untouched — `base_modifier` is still Ctrl+Alt on every
@@ -168,13 +188,18 @@ pub fn default_bind(action: Action) -> Option<Bind> {
     {
         windows_default(action, bind)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_default(action, bind)
+    }
+    #[cfg(target_os = "macos")]
     {
         Some(bind)
     }
 }
 
-/// The canonical (macOS) default scheme (§4). Windows layers Shift on top — see [`default_bind`].
+/// The canonical (macOS) default scheme (§4). Windows and Linux add a modifier — see
+/// [`default_bind`].
 fn canonical_bind(action: Action) -> Option<Bind> {
     use Action::*;
     match action {
@@ -205,28 +230,44 @@ fn canonical_bind(action: Action) -> Option<Bind> {
         NextDisplay => Some(Bind::base_with(Modifiers::SUPER, Code::ArrowRight)),
         PreviousDisplay => Some(Bind::base_with(Modifiers::SUPER, Code::ArrowLeft)),
         // Menu-only (no default shortcut); the user can bind these later (issue 020).
-        CenterHalf | AlmostMaximize | MoveLeft | MoveRight | MoveUp | MoveDown | FirstFourth
+        CenterTwoThirds | CenterHalf | AlmostMaximize | MoveLeft | MoveRight | MoveUp | MoveDown | FirstFourth
         | SecondFourth | ThirdFourth | LastFourth | SixthTopLeft | SixthTopCenter
         | SixthTopRight | SixthBottomLeft | SixthBottomCenter | SixthBottomRight => None,
     }
 }
 
-/// The Windows adjustment to a canonical bind (see [`default_bind`]): the three arrow-reuse binds
-/// ship unbound (they'd otherwise need a five-key combo); every other default folds Shift into the
-/// base chord so none is a bare Ctrl+Alt combo.
+/// Actions whose macOS bind reuses an arrow key with an extra modifier. They ship unbound on
+/// Windows and Linux.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn reuses_arrows(action: Action) -> bool {
+    use Action::*;
+    matches!(action, NextDisplay | PreviousDisplay | MaximizeHeight)
+}
+
+/// The Windows adjustment to a canonical bind (see [`default_bind`]): fold Shift into the base
+/// chord so no default is a bare Ctrl+Alt combo.
 #[cfg(target_os = "windows")]
 fn windows_default(action: Action, bind: Bind) -> Option<Bind> {
-    use Action::*;
-    if matches!(action, NextDisplay | PreviousDisplay | MaximizeHeight) {
+    if reuses_arrows(action) {
         return None;
     }
     let mut extra = bind.extra;
     if bind.base_modifier {
         extra |= Modifiers::SHIFT;
     }
+    Some(Bind { extra, ..bind })
+}
+
+/// The Linux adjustment to a canonical bind (see [`default_bind`]): Ctrl+Super in place of the
+/// base chord.
+#[cfg(target_os = "linux")]
+fn linux_default(action: Action, bind: Bind) -> Option<Bind> {
+    if reuses_arrows(action) {
+        return None;
+    }
     Some(Bind {
-        base_modifier: bind.base_modifier,
-        extra,
+        base_modifier: false,
+        extra: Modifiers::CONTROL | Modifiers::SUPER,
         code: bind.code,
     })
 }
@@ -251,15 +292,19 @@ mod tests {
             .to_shortcut()
     }
 
-    /// The base chord's modifiers for the target OS: Ctrl+Alt everywhere, plus Shift on Windows
-    /// (§4 / issue 027). The value tests below derive their expectations from this so they hold on
-    /// both platforms.
+    /// The default chord's modifiers for the target OS: Ctrl+Alt on macOS, plus Shift on Windows
+    /// (§4 / issue 027), and Ctrl+Super on Linux. The value tests below derive their expectations from
+    /// this so they hold on every platform.
     fn base_mods() -> Modifiers {
         #[cfg(target_os = "windows")]
         {
             Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        {
+            Modifiers::CONTROL | Modifiers::SUPER
+        }
+        #[cfg(target_os = "macos")]
         {
             Modifiers::CONTROL | Modifiers::ALT
         }
@@ -267,7 +312,7 @@ mod tests {
 
     #[test]
     fn base_modifier_matches_platform() {
-        // ⌃⌥← on macOS; ⌃⌥⇧← on Windows.
+        // ⌃⌥← on macOS; ⌃⌥⇧← on Windows; Ctrl+Super+← on Linux.
         assert_eq!(
             shortcut_of(Action::LeftHalf),
             Shortcut::new(Some(base_mods()), Code::ArrowLeft)
@@ -285,9 +330,8 @@ mod tests {
 
     #[test]
     fn maximize_height_default() {
-        // macOS: Shift sets it apart from Top Half (⌃⌥⇧↑). Windows: with Shift in the base it
-        // would need the Windows key too (a five-key combo), so it ships unbound instead.
-        #[cfg(not(target_os = "windows"))]
+        // macOS: Shift sets it apart from Top Half (⌃⌥⇧↑). Windows / Linux ship it unbound.
+        #[cfg(target_os = "macos")]
         {
             let mh = shortcut_of(Action::MaximizeHeight);
             assert_ne!(mh, shortcut_of(Action::TopHalf));
@@ -296,20 +340,19 @@ mod tests {
                 Shortcut::new(Some(base_mods() | Modifiers::SHIFT), Code::ArrowUp)
             );
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(default_bind(Action::MaximizeHeight), None);
     }
 
     #[test]
     fn display_move_default() {
-        // macOS: base + Super (⌃⌥⌘→). Windows: unbound (a distinct default would be a five-key
-        // combo), so both displays default to no shortcut.
-        #[cfg(not(target_os = "windows"))]
+        // macOS: base + Super (⌃⌥⌘→). Windows / Linux: both ship unbound.
+        #[cfg(target_os = "macos")]
         assert_eq!(
             shortcut_of(Action::NextDisplay),
             Shortcut::new(Some(base_mods() | Modifiers::SUPER), Code::ArrowRight)
         );
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         {
             assert_eq!(default_bind(Action::NextDisplay), None);
             assert_eq!(default_bind(Action::PreviousDisplay), None);
@@ -350,6 +393,34 @@ mod tests {
             "⌃⌥⌘→"
         );
         assert_eq!(Bind::base(Code::KeyU).hint(), "⌃⌥U");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_defaults_are_three_key_ctrl_super_chords() {
+        for action in Action::ALL {
+            if let Some(bind) = default_bind(action) {
+                assert_eq!(
+                    bind.to_shortcut().mods,
+                    Modifiers::CONTROL | Modifiers::SUPER,
+                    "{action:?}"
+                );
+            }
+        }
+        assert_eq!(shortcut_of(Action::FirstThird).key, Code::KeyD);
+    }
+
+    #[test]
+    fn ctrl_and_alt_round_trip_without_the_base() {
+        let json = r#"{"base_modifier":false,"ctrl":true,"super":true,"code":"KeyS"}"#;
+        let bind: Bind = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            bind.to_shortcut(),
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SUPER), Code::KeyS)
+        );
+        assert_eq!(bind.hint(), "⌃⌘S");
+        let back: Bind = serde_json::from_str(&serde_json::to_string(&bind).unwrap()).unwrap();
+        assert_eq!(bind, back);
     }
 
     #[test]

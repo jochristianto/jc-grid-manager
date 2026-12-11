@@ -10,7 +10,7 @@
 //!
 //! Commands (Tauri `invoke`):
 //! - `get_config() -> Config`
-//! - `get_bindings() -> Vec<BindingInfo>`  — `{ action, label, bind, is_default }` per action
+//! - `get_bindings() -> Vec<BindingInfo>`  — `{ action, label, bind, is_default, preview }` per action
 //! - `set_binding(action: String, bind: Bind) -> Result<(), BindingError>`
 //! - `reset_binding(action: String) -> Result<(), BindingError>`
 //! - `reset_all_bindings() -> Result<(), BindingError>`
@@ -19,14 +19,14 @@
 //! - `set_autostart(enabled: bool) -> Result<(), BindingError>`
 //! - `get_frontmost_app() -> Result<IgnoreStatus, BindingError>`  — frontmost app + ignore state (022)
 //! - `toggle_ignore_current_app() -> Result<IgnoreStatus, BindingError>`  — toggle the frontmost app
-//! - `get_accessibility_state() -> "trusted" | "never_asked" | "denied"`  — macOS onboarding (030)
-//! - `prompt_accessibility() -> Result<(), BindingError>`  — pop the system prompt (030)
+//! - `get_accessibility_state() -> "trusted" | "never_asked" | "denied"`  — macOS / Linux onboarding
+//! - `prompt_accessibility() -> Result<(), BindingError>`  — system prompt / install GNOME extension
 //! - `open_accessibility_settings() -> Result<(), BindingError>`  — deep-link the settings pane (030)
-//! - `get_platform_notices() -> PlatformNotice[]`  — Windows Ctrl+Alt conflict warnings (027)
+//! - `get_platform_notices() -> PlatformNotice[]`  — Windows / Linux shortcut notes (027)
 //!
 //! Event: `bindings-changed` — emitted after any successful change so an open settings window
 //! can refetch. `BindingError` is `{ code, message }`; codes: `unknown-action`, `unknown-tunable`,
-//! `invalid-value`, `duplicate`, `os-refused`, `autostart`, `identity`, `io`.
+//! `invalid-value`, `duplicate`, `os-refused`, `autostart`, `identity`, `access`, `io`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -35,10 +35,12 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::Shortcut;
 
 use crate::core::actions::Action;
 use crate::core::geometry::Tunables;
+use crate::core::preview;
+use crate::hotkeys;
 use crate::platform::{focused_app_identity, WindowIdentity};
 use crate::shortcuts::{default_bind, Bind};
 
@@ -159,6 +161,8 @@ pub struct BindingInfo {
     pub bind: Option<Bind>,
     /// Whether the effective bind is the factory default.
     pub is_default: bool,
+    /// The rectangles of the action's preview icon ([`preview::shapes`]).
+    pub preview: Vec<preview::Shape>,
 }
 
 /// The frontmost app's identity + ignore state, for the tray's dynamic "Ignore [App]" item (024).
@@ -239,6 +243,7 @@ pub fn get_bindings(state: State<'_, Mutex<ConfigState>>) -> Vec<BindingInfo> {
             label: action.label().to_string(),
             bind: guard.config.effective_bind(action),
             is_default: guard.config.is_default(action),
+            preview: preview::shapes(action),
         })
         .collect()
 }
@@ -270,7 +275,7 @@ pub fn set_binding(
     }
 
     // OS-refusal probe == the real registration: if the system rejects the chord, report it.
-    app.global_shortcut().register(new_shortcut).map_err(|e| {
+    hotkeys::register(&app, new_shortcut).map_err(|e| {
         BindingError::new(
             "os-refused",
             format!("the system refused this shortcut: {e}"),
@@ -278,7 +283,7 @@ pub fn set_binding(
     })?;
     // Free the old chord only after the new one is safely registered.
     if let Some(old) = old_shortcut {
-        let _ = app.global_shortcut().unregister(old);
+        hotkeys::unregister(&app, old);
     }
 
     guard.config.bindings.insert(action.id().to_string(), bind);
@@ -307,9 +312,9 @@ pub fn reset_binding(
     let default_shortcut = default_bind(action).map(|b| b.to_shortcut());
 
     if Some(old_shortcut) != default_shortcut {
-        let _ = app.global_shortcut().unregister(old_shortcut);
+        hotkeys::unregister(&app, old_shortcut);
         if let Some(shortcut) = default_shortcut {
-            if let Err(e) = app.global_shortcut().register(shortcut) {
+            if let Err(e) = hotkeys::register(&app, shortcut) {
                 // The default may collide with another action's override; leave it and warn.
                 eprintln!(
                     "[jc-grid-manager] reset {}: could not register default ({shortcut:?}): {e}",
@@ -336,10 +341,10 @@ pub fn reset_all_bindings(
     let mut guard = state.lock().unwrap();
     guard.config.bindings.clear();
 
-    let _ = app.global_shortcut().unregister_all();
+    hotkeys::unregister_all(&app);
     let registry = guard.config.registry();
     for (shortcut, action) in &registry {
-        if let Err(e) = app.global_shortcut().register(*shortcut) {
+        if let Err(e) = hotkeys::register(&app, *shortcut) {
             eprintln!(
                 "[jc-grid-manager] reset all: could not register {} ({shortcut:?}): {e}",
                 action.label()
@@ -500,7 +505,9 @@ fn toggle_membership(list: &mut Vec<String>, key: &str) -> bool {
 /// - `"denied"` — untrusted after prompting (denied, or a stale grant after reinstall/update) →
 ///   settings deep-link + `tccutil reset` guidance.
 ///
-/// On non-macOS there is no such permission, so this is always `"trusted"`.
+/// On Linux the same states describe the GNOME extension: `"trusted"` — running;
+/// `"never_asked"` — not installed yet; `"denied"` — installed but not loaded (needs a re-login).
+/// Windows has no such permission, so it is always `"trusted"`.
 #[tauri::command]
 pub fn get_accessibility_state(state: State<'_, Mutex<ConfigState>>) -> String {
     if crate::platform::accessibility_trusted() {
@@ -521,7 +528,7 @@ pub fn prompt_accessibility(
     app: AppHandle,
     state: State<'_, Mutex<ConfigState>>,
 ) -> Result<(), BindingError> {
-    crate::platform::prompt_accessibility();
+    crate::platform::prompt_accessibility().map_err(|e| BindingError::new("access", e))?;
     let config = {
         let mut guard = state.lock().unwrap();
         guard.config.accessibility_prompted = true;
@@ -540,7 +547,7 @@ pub fn open_accessibility_settings() -> Result<(), BindingError> {
 // ----- Platform shortcut notices (issue 027) -------------------------------------------------
 
 /// A platform-specific heads-up for the Shortcuts editor: why the Windows defaults differ and
-/// which actions ship unbound there (§5.4/§11). Empty off Windows.
+/// which actions ship unbound there (§5.4/§11). Empty on macOS.
 #[derive(Debug, Serialize)]
 pub struct PlatformNotice {
     pub title: String,
@@ -550,18 +557,43 @@ pub struct PlatformNotice {
 /// Platform-specific shortcut notices for the settings UI (issue 027). On Windows: the defaults
 /// use a Ctrl+Alt+Shift base (see [`crate::shortcuts::default_bind`]) to dodge the bare-Ctrl+Alt
 /// AltGr / Intel-rotation traps, so these explain that choice and note that the arrow-reuse binds
-/// (Displays, Maximize Height) ship unbound — each with a "record it here" nudge. Empty everywhere
-/// else, so the frontend renders nothing on macOS.
+/// (Displays, Maximize Height) ship unbound — each with a "record it here" nudge. Linux gets the
+/// equivalent note for its Ctrl+Super defaults. Empty on macOS, so the frontend renders nothing.
 #[tauri::command]
 pub fn get_platform_notices() -> Vec<PlatformNotice> {
     #[cfg(target_os = "windows")]
     {
         windows_notices()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_notices()
+    }
+    #[cfg(target_os = "macos")]
     {
         Vec::new()
     }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_notices() -> Vec<PlatformNotice> {
+    let notice = |title: &str, body: &str| PlatformNotice {
+        title: title.to_string(),
+        body: body.to_string(),
+    };
+    vec![
+        notice(
+            "Linux shortcuts use Ctrl+Super",
+            "GNOME already uses Ctrl+Alt+Arrow to switch workspaces, so the defaults use \
+             Ctrl+Super. The app takes Ctrl+Super+D over from GNOME for First Third; Super+D \
+             still shows the desktop. GNOME refuses a shortcut that is already taken, including \
+             by another tiling extension.",
+        ),
+        notice(
+            "Next / Previous Display and Maximize Height are unbound",
+            "Run them from the top-bar menu, or record a combo of your choice below.",
+        ),
+    ]
 }
 
 #[cfg(target_os = "windows")]

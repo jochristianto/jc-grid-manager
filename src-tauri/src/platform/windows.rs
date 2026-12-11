@@ -119,6 +119,12 @@ impl Platform for WinPlatform {
     fn identity(&self, win: &Self::Window) -> WindowIdentity {
         unsafe { window_identity(*win) }
     }
+
+    fn is_own(&self, win: &Self::Window) -> bool {
+        let mut pid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(*win, Some(&mut pid)) };
+        pid == std::process::id()
+    }
 }
 
 /// Convert a Win32 `RECT` (left/top/right/bottom) into a top-left `Rect` (x/y/w/h).
