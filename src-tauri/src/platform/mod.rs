@@ -2,7 +2,8 @@
 //!
 //! The [`Platform`] trait is the thin per-OS shim from idea.md §5.3: a handful of dumb I/O
 //! methods with no placement logic. Everything smart lives in [`crate::core`]. macOS
-//! implements the trait via the Accessibility API; Windows arrives in issue 025.
+//! implements the trait via the Accessibility API, Windows via Win32, and Linux through the
+//! bundled GNOME Shell extension.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -16,6 +17,9 @@ mod macos;
 
 #[cfg(target_os = "windows")]
 mod windows;
+
+#[cfg(target_os = "linux")]
+pub mod linux;
 
 /// Identity of the application that owns a window — the ignore-app list keys on this (idea.md §4).
 #[derive(Debug, Clone, Default)]
@@ -84,9 +88,9 @@ fn platform() -> windows::WinPlatform {
     windows::WinPlatform
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform() -> stub::StubPlatform {
-    stub::StubPlatform
+#[cfg(target_os = "linux")]
+fn platform() -> linux::LinuxPlatform {
+    linux::LinuxPlatform
 }
 
 /// Perform `action` on the focused window through the §7 state machine: geometry comes from
@@ -186,31 +190,43 @@ fn beep() {
     windows::beep();
 }
 
-/// No system beep on platforms without a shim (e.g. Linux dev builds).
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn beep() {}
+#[cfg(target_os = "linux")]
+fn beep() {
+    linux::beep();
+}
 
-// ----- Accessibility permission (macOS onboarding, issue 030) --------------------------------
+// ----- Window-control access (onboarding, issue 030) -----------------------------------------
 
 /// Whether the process may control other apps' windows. macOS gates this behind the Accessibility
-/// permission; Windows needs no such grant, so it is always available there.
+/// permission and Linux behind the GNOME extension being loaded; Windows needs no such grant, so
+/// it is always available there.
 pub fn accessibility_trusted() -> bool {
     #[cfg(target_os = "macos")]
     {
         macos::is_trusted()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::is_available()
+    }
+    #[cfg(target_os = "windows")]
     {
         true
     }
 }
 
-/// Trigger the macOS Accessibility permission prompt (idea.md §8). No-op off macOS.
-pub fn prompt_accessibility() {
+/// Ask for window-control access: the Accessibility prompt on macOS (idea.md §8), installing the
+/// GNOME extension on Linux. No-op on Windows.
+pub fn prompt_accessibility() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         macos::prompt();
     }
+    #[cfg(target_os = "linux")]
+    {
+        linux::install_extension()?;
+    }
+    Ok(())
 }
 
 /// Open System Settings → Privacy & Security → Accessibility (idea.md §8). No-op off macOS.
@@ -228,38 +244,6 @@ pub fn ensure_dpi_awareness() {
     #[cfg(target_os = "windows")]
     {
         windows::ensure_dpi_awareness();
-    }
-}
-
-/// Placeholder for platforms without a real shim yet (e.g. Linux dev machines). macOS and Windows
-/// have real implementations; this keeps the crate building elsewhere.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-mod stub {
-    use super::{Platform, Rect, WindowIdentity};
-
-    pub struct StubPlatform;
-
-    impl Platform for StubPlatform {
-        type Window = ();
-
-        fn focused_window(&self) -> Result<Self::Window, String> {
-            Err("window control is only implemented on macOS so far".to_string())
-        }
-        fn frame(&self, _win: &Self::Window) -> Rect {
-            Rect::ZERO
-        }
-        fn set_frame(&self, _win: &Self::Window, _rect: Rect) -> Result<(), String> {
-            Err("window control is only implemented on macOS so far".to_string())
-        }
-        fn work_area(&self, _win: &Self::Window) -> Rect {
-            Rect::ZERO
-        }
-        fn displays(&self) -> Vec<Rect> {
-            Vec::new()
-        }
-        fn identity(&self, _win: &Self::Window) -> WindowIdentity {
-            WindowIdentity::default()
-        }
     }
 }
 

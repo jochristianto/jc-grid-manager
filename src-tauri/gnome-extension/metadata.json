@@ -1,0 +1,7 @@
+{
+  "uuid": "jc-grid-manager@jochristianto.com",
+  "name": "JC Grid Manager Bridge",
+  "description": "Lets the JC Grid Manager app move windows and register global shortcuts on GNOME.",
+  "url": "https://github.com/jochristianto/jc-grid-manager",
+  "shell-version": ["46", "47", "48", "49", "50"]
+}

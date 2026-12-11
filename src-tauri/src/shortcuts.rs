@@ -153,28 +153,37 @@ fn key_symbol(code: Code) -> String {
 /// Ctrl+Alt+<letter> (e.g. a "new desktop" bind on Ctrl+Alt+D) — so Shift keeps the defaults clear
 /// of those (issue 027).
 ///
+/// Linux does the same with **Super** (base chord Ctrl+Alt+Super): GNOME already binds
+/// Ctrl+Alt+Arrow and Ctrl+Alt+Shift+Arrow to workspaces, and Ctrl+Alt+D / T to desktop /
+/// terminal, and it refuses to grab a chord that is taken.
+///
 /// Three actions reuse the arrow keys and were kept distinct from the Halves by an extra modifier
 /// (Next/Previous Display via Super, Maximize Height via Shift). Once Shift is folded into the
 /// base chord, keeping them distinct would need the Windows key on top — a five-key combo — so on
-/// Windows they ship **unbound**: reachable from the tray menu and rebindable (issue 020), just
+/// Windows and Linux they ship **unbound**: reachable from the tray menu and rebindable (issue 020), just
 /// without a default shortcut.
 ///
 /// [`Bind`]/[`Bind::to_shortcut`] are untouched — `base_modifier` is still Ctrl+Alt on every
-/// platform and the Windows Shift rides along as an ordinary `extra` — so display, recording, and
+/// platform and the Windows Shift / Linux Super rides along as an ordinary `extra` — so display, recording, and
 /// conflict validation need no platform branches; only the *default data* differs here.
 pub fn default_bind(action: Action) -> Option<Bind> {
     let bind = canonical_bind(action)?;
     #[cfg(target_os = "windows")]
     {
-        windows_default(action, bind)
+        with_extra_base_modifier(action, bind, Modifiers::SHIFT)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        with_extra_base_modifier(action, bind, Modifiers::SUPER)
+    }
+    #[cfg(target_os = "macos")]
     {
         Some(bind)
     }
 }
 
-/// The canonical (macOS) default scheme (§4). Windows layers Shift on top — see [`default_bind`].
+/// The canonical (macOS) default scheme (§4). Windows and Linux add a modifier — see
+/// [`default_bind`].
 fn canonical_bind(action: Action) -> Option<Bind> {
     use Action::*;
     match action {
@@ -211,18 +220,18 @@ fn canonical_bind(action: Action) -> Option<Bind> {
     }
 }
 
-/// The Windows adjustment to a canonical bind (see [`default_bind`]): the three arrow-reuse binds
-/// ship unbound (they'd otherwise need a five-key combo); every other default folds Shift into the
-/// base chord so none is a bare Ctrl+Alt combo.
-#[cfg(target_os = "windows")]
-fn windows_default(action: Action, bind: Bind) -> Option<Bind> {
+/// The Windows / Linux adjustment to a canonical bind (see [`default_bind`]): the three
+/// arrow-reuse binds ship unbound (they'd otherwise need a five-key combo); every other default
+/// folds `modifier` into the base chord so none is a bare Ctrl+Alt combo.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn with_extra_base_modifier(action: Action, bind: Bind, modifier: Modifiers) -> Option<Bind> {
     use Action::*;
     if matches!(action, NextDisplay | PreviousDisplay | MaximizeHeight) {
         return None;
     }
     let mut extra = bind.extra;
     if bind.base_modifier {
-        extra |= Modifiers::SHIFT;
+        extra |= modifier;
     }
     Some(Bind {
         base_modifier: bind.base_modifier,
@@ -252,14 +261,18 @@ mod tests {
     }
 
     /// The base chord's modifiers for the target OS: Ctrl+Alt everywhere, plus Shift on Windows
-    /// (§4 / issue 027). The value tests below derive their expectations from this so they hold on
-    /// both platforms.
+    /// (§4 / issue 027) and Super on Linux. The value tests below derive their expectations from
+    /// this so they hold on every platform.
     fn base_mods() -> Modifiers {
         #[cfg(target_os = "windows")]
         {
             Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        {
+            Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER
+        }
+        #[cfg(target_os = "macos")]
         {
             Modifiers::CONTROL | Modifiers::ALT
         }
@@ -267,7 +280,7 @@ mod tests {
 
     #[test]
     fn base_modifier_matches_platform() {
-        // ⌃⌥← on macOS; ⌃⌥⇧← on Windows.
+        // ⌃⌥← on macOS; ⌃⌥⇧← on Windows; Ctrl+Alt+Super+← on Linux.
         assert_eq!(
             shortcut_of(Action::LeftHalf),
             Shortcut::new(Some(base_mods()), Code::ArrowLeft)
@@ -285,9 +298,9 @@ mod tests {
 
     #[test]
     fn maximize_height_default() {
-        // macOS: Shift sets it apart from Top Half (⌃⌥⇧↑). Windows: with Shift in the base it
-        // would need the Windows key too (a five-key combo), so it ships unbound instead.
-        #[cfg(not(target_os = "windows"))]
+        // macOS: Shift sets it apart from Top Half (⌃⌥⇧↑). Windows / Linux: with a fourth key
+        // already in the base it would be a five-key combo, so it ships unbound instead.
+        #[cfg(target_os = "macos")]
         {
             let mh = shortcut_of(Action::MaximizeHeight);
             assert_ne!(mh, shortcut_of(Action::TopHalf));
@@ -296,20 +309,20 @@ mod tests {
                 Shortcut::new(Some(base_mods() | Modifiers::SHIFT), Code::ArrowUp)
             );
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(default_bind(Action::MaximizeHeight), None);
     }
 
     #[test]
     fn display_move_default() {
-        // macOS: base + Super (⌃⌥⌘→). Windows: unbound (a distinct default would be a five-key
-        // combo), so both displays default to no shortcut.
-        #[cfg(not(target_os = "windows"))]
+        // macOS: base + Super (⌃⌥⌘→). Windows / Linux: unbound (a distinct default would be a
+        // five-key combo), so both displays default to no shortcut.
+        #[cfg(target_os = "macos")]
         assert_eq!(
             shortcut_of(Action::NextDisplay),
             Shortcut::new(Some(base_mods() | Modifiers::SUPER), Code::ArrowRight)
         );
-        #[cfg(target_os = "windows")]
+        #[cfg(not(target_os = "macos"))]
         {
             assert_eq!(default_bind(Action::NextDisplay), None);
             assert_eq!(default_bind(Action::PreviousDisplay), None);

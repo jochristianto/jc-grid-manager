@@ -1,5 +1,6 @@
 mod config;
 mod core;
+mod hotkeys;
 mod platform;
 mod shortcuts;
 mod tray;
@@ -10,7 +11,9 @@ use crate::config::ConfigState;
 use crate::core::actions::Action;
 use crate::core::state::SnapState;
 use tauri::Manager;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+#[cfg(not(target_os = "linux"))]
+use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::Shortcut;
 
 /// The one snap state machine (idea.md §7). It is global + mutable because a repeated shortcut
 /// must see the previous snap. Guarded by a `Mutex`; today it is only ever touched from the
@@ -21,6 +24,23 @@ static SNAP_STATE: LazyLock<Mutex<SnapState>> = LazyLock::new(|| Mutex::new(Snap
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+/// Resolve a fired shortcut against the live effective registry (rebinding may have changed it)
+/// and dispatch its action.
+fn handle_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut) {
+    let action = {
+        let state = app.state::<Mutex<ConfigState>>();
+        let guard = state.lock().unwrap();
+        guard
+            .registry
+            .iter()
+            .find(|(s, _)| s == shortcut)
+            .map(|(_, action)| *action)
+    };
+    if let Some(action) = action {
+        dispatch(app, action);
+    }
 }
 
 /// Route a fired action through the §7 state machine. Restore returns to the pre-snap baseline;
@@ -81,36 +101,28 @@ pub fn run() {
     // Windows shim reports true physical pixels on mixed-DPI setups. No-op off Windows.
     platform::ensure_dpi_awareness();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         // Launch at login (idea.md §8) — off by default; toggled via get/set_autostart. The OS
         // login item is the source of truth; config (020) mirrors it for the settings UI.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
-        ))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
-                    if !matches!(event.state(), ShortcutState::Pressed) {
-                        return;
-                    }
-                    // Resolve against the live effective registry (rebinding may have changed it).
-                    let action = {
-                        let state = app.state::<Mutex<ConfigState>>();
-                        let guard = state.lock().unwrap();
-                        guard
-                            .registry
-                            .iter()
-                            .find(|(s, _)| s == shortcut)
-                            .map(|(_, action)| *action)
-                    };
-                    if let Some(action) = action {
-                        dispatch(app, action);
-                    }
-                })
-                .build(),
-        )
+        ));
+
+    // Linux grabs its shortcuts through the GNOME extension instead (see `hotkeys`).
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, shortcut, event| {
+                if matches!(event.state(), ShortcutState::Pressed) {
+                    handle_shortcut(app, shortcut);
+                }
+            })
+            .build(),
+    );
+
+    builder
         .invoke_handler(tauri::generate_handler![
             greet,
             config::get_config,
@@ -134,7 +146,7 @@ pub fn run() {
             // bind the OS refuses is logged, not fatal.
             let state = ConfigState::new(config::load(app.handle()));
             for (shortcut, action) in &state.registry {
-                if let Err(e) = app.global_shortcut().register(*shortcut) {
+                if let Err(e) = hotkeys::register(app.handle(), *shortcut) {
                     eprintln!(
                         "[jc-grid-manager] could not register {} ({shortcut:?}): {e}",
                         action.label()
@@ -142,6 +154,17 @@ pub fn run() {
                 }
             }
             app.manage(Mutex::new(state));
+
+            #[cfg(target_os = "linux")]
+            {
+                platform::linux::update_installed_extension();
+                let handle = app.handle().clone();
+                if let Err(e) = platform::linux::listen(move |shortcut| {
+                    handle_shortcut(&handle, &shortcut)
+                }) {
+                    eprintln!("[jc-grid-manager] global shortcuts unavailable: {e}");
+                }
+            }
 
             // Menu-bar / system-tray icon with the full §4 menu (issue 024).
             tray::setup(app.handle())?;

@@ -2,18 +2,22 @@ import { useEffect, useState } from "react";
 import "./App.css";
 import { SettingsWindow } from "./components/SettingsWindow";
 import { FirstRun } from "./components/FirstRun";
+import { LinuxSetup } from "./components/LinuxSetup";
 import { getAccessibilityState, type AccessibilityState } from "./lib/tauriBridge";
-import { IS_MAC } from "./lib/format";
+import { IS_LINUX, IS_MAC } from "./lib/format";
 
 type Gate = AccessibilityState | "loading";
 
-// Gate the app on the macOS Accessibility permission (issue 030). On Windows/Linux there is no
-// such permission, so we skip straight to the Settings window and this never shows.
+// macOS needs the Accessibility permission and Linux needs the GNOME extension before windows
+// can be moved. Windows needs neither, so it skips straight to the Settings window.
+const NEEDS_GATE = IS_MAC || IS_LINUX;
+
+// Gate the app on that access (issue 030).
 export default function App() {
-  const [gate, setGate] = useState<Gate>(IS_MAC ? "loading" : "trusted");
+  const [gate, setGate] = useState<Gate>(NEEDS_GATE ? "loading" : "trusted");
 
   useEffect(() => {
-    if (!IS_MAC) return;
+    if (!NEEDS_GATE) return;
     let active = true;
     let timer: number | undefined;
 
@@ -48,5 +52,5 @@ export default function App() {
 
   if (gate === "loading") return null;
   if (gate === "trusted") return <SettingsWindow />;
-  return <FirstRun state={gate} />;
+  return IS_LINUX ? <LinuxSetup state={gate} /> : <FirstRun state={gate} />;
 }

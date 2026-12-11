@@ -1,12 +1,17 @@
 // Render a backend `Bind` as a human chord using the running platform's glyphs (idea.md §5.4).
 // Config is per-machine, so we show the local platform's symbols: ⌃⌥⇧⌘ on macOS, Ctrl+Alt+… on
-// Windows. Mirrors the Rust-side `Bind::hint` used by the tray (issue 024).
+// Windows and Linux. Mirrors the Rust-side `Bind::hint` used by the tray (issue 024).
 
 import type { Bind } from "./tauriBridge";
 
 export const IS_MAC =
   typeof navigator !== "undefined" &&
   (/Mac/i.test(navigator.platform) || /Mac OS X/i.test(navigator.userAgent));
+
+export const IS_LINUX = typeof navigator !== "undefined" && /Linux/i.test(navigator.platform);
+
+/** What the platform calls the ⌘ / ⊞ key. */
+export const SUPER_LABEL = IS_MAC ? "Command" : IS_LINUX ? "Super" : "Win";
 
 /** The base-modifier label for the running platform (idea.md §4). */
 export const BASE_MODIFIER_LABEL = IS_MAC ? "⌃⌥" : "Ctrl+Alt";
@@ -37,7 +42,7 @@ export function keyLabel(code: string): string {
   return code;
 }
 
-/** Format a chord for display, e.g. `⌃⌥←` (macOS) or `Ctrl+Alt+←` (Windows). */
+/** Format a chord for display, e.g. `⌃⌥←` (macOS) or `Ctrl+Alt+←` (Windows / Linux). */
 export function formatBind(bind: Bind): string {
   if (IS_MAC) {
     let out = "";
@@ -49,7 +54,7 @@ export function formatBind(bind: Bind): string {
   const parts: string[] = [];
   if (bind.base_modifier) parts.push("Ctrl", "Alt");
   if (bind.shift) parts.push("Shift");
-  if (bind.super) parts.push("Win");
+  if (bind.super) parts.push(SUPER_LABEL);
   parts.push(keyLabel(bind.code));
   return parts.join("+");
 }

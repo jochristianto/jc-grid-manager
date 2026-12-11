@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Features
+
+* **linux:** Ubuntu (GNOME) support, including Wayland, through a bundled GNOME Shell extension; default shortcuts use a Ctrl+Alt+Super base; packaged as a `.deb`
 
 ### Bug Fixes
 

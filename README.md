@@ -2,8 +2,8 @@
 
 ![JC Grid Manager Shortcuts settings](docs/images/preview.png)
 
-A personal, native **menu-bar / system-tray** window manager for **macOS and Windows** that snaps,
-resizes, and repositions windows with global keyboard shortcuts.
+A personal, native **menu-bar / system-tray** window manager for **macOS, Windows, and Ubuntu**
+that snaps, resizes, and repositions windows with global keyboard shortcuts.
 
 It brings [Rectangle](https://rectangleapp.com/)'s _stateless directional snapping_ — press **Left**
 for the left half, press again to cycle to two-thirds, then one-third — to Windows, with the same
@@ -16,7 +16,7 @@ not a drag-into-zones tool like PowerToys FancyZones.
 
 ## Highlights
 
-- One codebase, one feature set — behaves identically on macOS and Windows.
+- One codebase, one feature set — behaves identically on macOS, Windows, and Ubuntu (GNOME).
 - Full Rectangle menu: halves, thirds, quarters, fourths, sixths, sizing (maximize / grow / shrink /
   center / restore), move-to-edge, and multi-display moves.
 - **Cycling shortcuts** — repeating a directional key cycles its sizes (½ → ⅔ → ⅓).
@@ -30,7 +30,10 @@ Global shortcuts mirror each other across platforms, with two Windows difference
 modifier is **Ctrl + Alt + Shift** rather than macOS's **Control + Option** (Shift dodges Windows'
 AltGr and Intel screen-rotation hotkeys), and the arrow-reusing binds — Displays and Maximize
 Height — ship **unbound** on Windows to avoid five-key combos (run them from the tray, or bind your
-own). `⌘` (Command) maps to the **Windows key**.
+own). `⌘` (Command) maps to the **Windows key** (**Super** on Linux).
+
+**Ubuntu** uses **Ctrl + Alt + Super** as the base, because GNOME already takes Ctrl+Alt+arrows for
+workspaces. Substitute it for `Ctrl+Alt+Shift` in the Windows column; the same actions ship unbound.
 
 | Action | macOS | Windows |
 | --- | --- | --- |
@@ -53,8 +56,9 @@ The full table (including fourths, sixths, move-to-edge, and sizing tunables) li
 | Core logic | Rust — a shared, pure, unit-testable core (geometry + snap state machine) over a thin per-OS I/O shim |
 | macOS window control | Accessibility API (`AXUIElement`) via `accessibility-sys` / `cocoa` / `core-graphics` |
 | Windows window control | Win32 via `windows-rs` (per-monitor-DPI-v2 aware) |
-| Global shortcuts | `tauri-plugin-global-shortcut` |
-| Packaging | Tauri bundler → `.dmg` (macOS), `.msi` / WiX (Windows) — **unsigned in v1** |
+| Linux window control | A bundled GNOME Shell extension, called over D-Bus via `zbus` |
+| Global shortcuts | `tauri-plugin-global-shortcut` (macOS / Windows), the GNOME extension (Linux) |
+| Packaging | Tauri bundler → `.dmg` (macOS), `.msi` / WiX (Windows), `.deb` (Ubuntu) — **unsigned in v1** |
 
 ## Project structure
 
@@ -65,10 +69,12 @@ src/                       # React + TypeScript frontend (settings, shortcut edi
 src-tauri/
   src/
     core/                  # shared, platform-agnostic logic (geometry, state machine, actions)
-    platform/              # thin per-OS I/O shim (macos.rs / windows.rs, cfg-gated)
+    platform/              # thin per-OS I/O shim (macos.rs / windows.rs / linux.rs, cfg-gated)
+    hotkeys.rs             # global-shortcut registration per OS
     shortcuts.rs           # registration + modifier resolution + conflict checks
     config.rs              # local per-machine config
     tray.rs                # tray / menu-bar icon + menu
+  gnome-extension/         # GNOME Shell extension (the in-compositor half of the Linux shim)
   tauri.conf.json          # bundle + window config
 docs/                      # idea.md (design), install.md, dev-signing.md, issues/
 ```
@@ -82,6 +88,12 @@ docs/                      # idea.md (design), install.md, dev-signing.md, issue
   [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
   - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
   - **Windows:** Microsoft C++ Build Tools + the WebView2 runtime (preinstalled on Windows 11).
+  - **Ubuntu** (24.04 or newer, GNOME):
+
+    ```sh
+    sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+      libayatana-appindicator3-dev librsvg2-dev
+    ```
 
 Install JavaScript dependencies once:
 
@@ -107,6 +119,10 @@ Privacy & Security → Accessibility** so the app can move other apps' windows.
 > [`docs/dev-signing.md`](docs/dev-signing.md); it reads `APPLE_SIGNING_IDENTITY` from a local `.env`
 > (copy [`.env.example`](.env.example)).
 
+On **Ubuntu** the first run asks to install the companion GNOME extension; **log out and back in**
+once afterwards so GNOME loads it. The same applies after editing anything in
+`src-tauri/gnome-extension/` (restart the app, then log out and in).
+
 ### Frontend only
 
 To iterate on the UI in a browser without the Rust core, run Vite directly:
@@ -118,9 +134,9 @@ pnpm dev            # http://localhost:1420
 ## Build the app
 
 Produces optimized installers via the Tauri bundler. The `targets` array in
-[`tauri.conf.json`](src-tauri/tauri.conf.json) is `["app", "dmg", "msi"]`; Tauri applies it on every
-platform but skips targets that don't fit the host, so you get a **`.dmg` on macOS** and an
-**`.msi` on Windows** from the same config:
+[`tauri.conf.json`](src-tauri/tauri.conf.json) is `["app", "dmg", "msi", "deb"]`; Tauri applies it
+on every platform but skips targets that don't fit the host, so you get a **`.dmg` on macOS**, an
+**`.msi` on Windows**, and a **`.deb` on Ubuntu** from the same config:
 
 ```sh
 pnpm tauri build
@@ -130,6 +146,7 @@ Artifacts land under `src-tauri/target/release/bundle/`:
 
 - **macOS:** `dmg/JC Grid Manager_<version>_<arch>.dmg` (and the `.app` under `macos/`).
 - **Windows:** `msi/JC Grid Manager_<version>_<arch>_<lang>.msi`.
+- **Ubuntu:** `deb/JC Grid Manager_<version>_<arch>.deb`.
 
 Build for a single platform by running the command on that OS (there is no cross-compilation here).
 The Windows `.msi` uses the [WiX Toolset](https://wixtoolset.org/), which the Tauri CLI downloads
@@ -189,7 +206,7 @@ build you publish yourself:
    [`CHANGELOG.md`](CHANGELOG.md). (`src-tauri/Cargo.lock` isn't touched by the bump; `cargo` refreshes
    its version field on the next build.)
 2. **Build the installers** on each OS with `pnpm tauri build` (see [Build the app](#build-the-app)):
-   a `.dmg` on macOS and an `.msi` on Windows.
+   a `.dmg` on macOS, an `.msi` on Windows, and a `.deb` on Ubuntu.
 3. **Publish** by creating a GitHub Release + `vX.Y.Z` tag and attaching those artifacts yourself.
 
 ## Install & first run

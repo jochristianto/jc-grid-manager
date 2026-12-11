@@ -16,7 +16,7 @@ import {
   type BindingInfo,
   type PlatformNotice,
 } from "../lib/tauriBridge";
-import { BASE_MODIFIER_LABEL, formatBind } from "../lib/format";
+import { BASE_MODIFIER_LABEL, SUPER_LABEL, formatBind } from "../lib/format";
 
 // Grouping mirrors §4 (and the tray menu). Action ids are the stable Rust `Action::id` values.
 const GROUPS: { title: string; actions: string[] }[] = [
@@ -46,7 +46,9 @@ const GROUPS: { title: string; actions: string[] }[] = [
   },
 ];
 
-const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
+// WebKitGTK reports the Super key as "Super" (or "OS") rather than "Meta".
+const SUPER_KEYS = new Set(["Meta", "Super", "OS"]);
+const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", ...SUPER_KEYS]);
 
 export function ShortcutEditor() {
   const [byId, setById] = useState<Map<string, BindingInfo> | null>(null);
@@ -73,7 +75,7 @@ export function ShortcutEditor() {
     };
   }, [refresh]);
 
-  // Platform-specific conflict warnings (issue 027) — Windows only; empty elsewhere.
+  // Platform-specific conflict warnings (issue 027) — Windows / Linux; empty on macOS.
   useEffect(() => {
     let active = true;
     getPlatformNotices()
@@ -99,6 +101,11 @@ export function ShortcutEditor() {
   useEffect(() => {
     if (!recording) return;
     const action = recording;
+    // WebKitGTK doesn't reliably set `metaKey` for Super, so track the key ourselves.
+    let superHeld = false;
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (SUPER_KEYS.has(e.key)) superHeld = false;
+    };
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -107,11 +114,12 @@ export function ShortcutEditor() {
         setRecording(null);
         return;
       }
+      if (SUPER_KEYS.has(e.key)) superHeld = true;
       if (MODIFIER_KEYS.has(e.key)) return; // wait for the actual key
       const bind: Bind = {
         base_modifier: e.ctrlKey && e.altKey,
         shift: e.shiftKey,
-        super: e.metaKey,
+        super: e.metaKey || superHeld,
         code: e.code,
       };
       setRecording(null);
@@ -122,7 +130,11 @@ export function ShortcutEditor() {
         .catch((err) => setRowErrors((m) => ({ ...m, [action]: errorMessage(err) })));
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
   }, [recording, refresh, clearRowError]);
 
   async function resetOne(action: string) {
@@ -159,7 +171,7 @@ export function ShortcutEditor() {
       </div>
       <p className="hint">
         Click <b>Record</b>, then press a combo — the base modifier is {BASE_MODIFIER_LABEL}; add
-        Shift or the Command/Win key as you like. Press Esc to cancel.
+        Shift or the {SUPER_LABEL} key as you like. Press Esc to cancel.
       </p>
       {globalError && <p className="error">{globalError}</p>}
 

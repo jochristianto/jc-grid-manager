@@ -1,8 +1,8 @@
 # Installing JC Grid Manager
 
-JC Grid Manager is a **menu-bar / system-tray** window manager for macOS and Windows. There is no
-dock or taskbar icon — after launch it lives in the menu bar (macOS) or the system tray
-(Windows), and every action is reachable from that icon's menu or via keyboard shortcuts.
+JC Grid Manager is a **menu-bar / system-tray** window manager for macOS, Windows, and Ubuntu.
+After launch it lives in the menu bar (macOS), the system tray (Windows), or the top bar
+(Ubuntu), and every action is reachable from that icon's menu or via keyboard shortcuts.
 
 These are **unsigned personal builds** (v1), so both OSes show a one-time "unknown developer"
 warning on first launch. The steps below get past it. There is **no auto-update** — to upgrade,
@@ -14,6 +14,7 @@ Grab the artifact for your OS from the release you were given:
 
 - **macOS:** `JC Grid Manager_<version>_<arch>.dmg`
 - **Windows:** `JC Grid Manager_<version>_<arch>_<lang>.msi` (WiX installer)
+- **Ubuntu:** `JC Grid Manager_<version>_<arch>.deb`
 
 ## macOS
 
@@ -45,6 +46,24 @@ Grab the artifact for your OS from the release you were given:
 4. **Shortcut conflicts.** Some `Ctrl+Alt` combos collide with Windows/Intel-graphics behavior
    (screen rotation, AltGr). The **Shortcuts** tab shows the specifics and lets you rebind any
    action. See [issue 027](issues/027-windows-specifics-conflicts.md).
+
+## Ubuntu
+
+Needs Ubuntu 24.04 or newer with the default GNOME desktop. Other desktops (KDE, Xfce, …) aren't
+supported.
+
+1. Install the package:
+
+   ```sh
+   sudo apt install "./JC Grid Manager_<version>_amd64.deb"
+   ```
+
+2. Launch **JC Grid Manager** and click **Install GNOME Extension**. GNOME only lets its own
+   extensions move other apps' windows, so the app ships a small one.
+3. **Log out and back in.** GNOME only picks up new extensions at login.
+4. **Shortcuts** use **Ctrl+Alt+Super** as the base (e.g. Ctrl+Alt+Super+← for the left half).
+   If another tiling extension already holds a combo, disable that extension or rebind the action
+   in the **Shortcuts** tab, then restart the app.
 
 ## Notes
 

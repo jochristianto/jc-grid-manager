@@ -115,6 +115,17 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
+    // Linux tray icons report no hover events, so follow focus changes instead.
+    #[cfg(target_os = "linux")]
+    {
+        let ignore = ignore.clone();
+        let app = app.clone();
+        crate::platform::linux::on_focus_changed(move || {
+            let (app_for_main, ignore) = (app.clone(), ignore.clone());
+            let _ = app.run_on_main_thread(move || refresh_ignore_label(&app_for_main, &ignore));
+        });
+    }
+
     let ignore_for_menu = ignore.clone();
     let ignore_for_hover = ignore.clone();
     let app_for_hover = app.clone();
