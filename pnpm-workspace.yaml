@@ -1,0 +1,7 @@
+# pnpm runs a dependency's install script only if it is listed here. esbuild (used by Vite)
+# needs its own.
+allowBuilds:
+  esbuild: true
+# The same setting under its pnpm 10 name.
+onlyBuiltDependencies:
+  - esbuild
