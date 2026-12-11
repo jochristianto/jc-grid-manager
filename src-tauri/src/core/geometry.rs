@@ -179,6 +179,16 @@ fn display_move(win: Rect, src: Rect, displays: &[Rect], forward: bool) -> Optio
     Some(out)
 }
 
+/// A slice of `work` along its longer side, `start` and `len` being fractions of that side: a
+/// full-height column on a landscape (or square) display, a full-width row on a portrait one.
+fn long_axis_slice(work: Rect, start: f64, len: f64) -> Rect {
+    if work.h > work.w {
+        fraction_to_rect(work, (0.0, start, 1.0, len))
+    } else {
+        fraction_to_rect(work, (start, 0.0, len, 1.0))
+    }
+}
+
 /// The geometry table: the absolute target rect for `action` at cycle `step`, for a window
 /// currently at `current` on the display with work area `work` (`displays` carries all display
 /// work areas, for cross-display moves). `tunables` supplies the user-configurable sizing factors
@@ -201,13 +211,13 @@ pub fn target_for_with(
         }
         // Center Half — centered half-width, full-height column (issue 007).
         CenterHalf => Some(fraction_to_rect(work, (0.25, 0.0, 0.5, 1.0))),
-        // Thirds — direct full-height columns (issue 008).
-        FirstThird => Some(fraction_to_rect(work, (0.0, 0.0, 1.0 / 3.0, 1.0))),
-        CenterThird => Some(fraction_to_rect(work, (1.0 / 3.0, 0.0, 1.0 / 3.0, 1.0))),
-        LastThird => Some(fraction_to_rect(work, (2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0))),
-        // Two-thirds — full-height columns, left/right anchored (issue 009).
-        FirstTwoThirds => Some(fraction_to_rect(work, (0.0, 0.0, 2.0 / 3.0, 1.0))),
-        LastTwoThirds => Some(fraction_to_rect(work, (1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0))),
+        // Thirds — columns on a landscape display, rows on a portrait one (issue 008).
+        FirstThird => Some(long_axis_slice(work, 0.0, 1.0 / 3.0)),
+        CenterThird => Some(long_axis_slice(work, 1.0 / 3.0, 1.0 / 3.0)),
+        LastThird => Some(long_axis_slice(work, 2.0 / 3.0, 1.0 / 3.0)),
+        // Two-thirds — same orientation rule, anchored to the first or last edge (issue 009).
+        FirstTwoThirds => Some(long_axis_slice(work, 0.0, 2.0 / 3.0)),
+        LastTwoThirds => Some(long_axis_slice(work, 1.0 / 3.0, 2.0 / 3.0)),
         // Corners — quarter cells, half width × half height (issue 010).
         TopLeft => Some(fraction_to_rect(work, (0.0, 0.0, 0.5, 0.5))),
         TopRight => Some(fraction_to_rect(work, (0.5, 0.0, 0.5, 0.5))),
@@ -406,6 +416,19 @@ mod tests {
         let f = |a| target_for(a, 0, Rect::ZERO, work, &[]).unwrap();
         assert_eq!(f(Action::FirstTwoThirds), Rect::new(0.0, 0.0, 600.0, 600.0));
         assert_eq!(f(Action::LastTwoThirds), Rect::new(300.0, 0.0, 600.0, 600.0));
+    }
+
+    #[test]
+    fn target_for_thirds_stack_vertically_on_portrait() {
+        // A rotated display to the left of the primary, so the offset is checked too.
+        let work = Rect::new(-600.0, 100.0, 600.0, 900.0);
+        let f = |a| target_for(a, 0, Rect::ZERO, work, &[]).unwrap();
+        let row = |y, h| Rect::new(-600.0, y, 600.0, h);
+        assert_eq!(f(Action::FirstThird), row(100.0, 300.0));
+        assert_eq!(f(Action::CenterThird), row(400.0, 300.0));
+        assert_eq!(f(Action::LastThird), row(700.0, 300.0));
+        assert_eq!(f(Action::FirstTwoThirds), row(100.0, 600.0));
+        assert_eq!(f(Action::LastTwoThirds), row(400.0, 600.0));
     }
 
     #[test]
