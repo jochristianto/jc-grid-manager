@@ -24,7 +24,7 @@ const GROUPS: { title: string; actions: string[] }[] = [
   { title: "Corners", actions: ["top-left", "top-right", "bottom-left", "bottom-right"] },
   {
     title: "Thirds",
-    actions: ["first-third", "center-third", "last-third", "first-two-thirds", "last-two-thirds"],
+    actions: ["first-third", "center-third", "last-third", "first-two-thirds", "center-two-thirds", "last-two-thirds"],
   },
   {
     title: "Sizing",

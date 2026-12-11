@@ -50,7 +50,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let thirds = group(
         app,
         "Thirds",
-        &[FirstThird, CenterThird, LastThird, FirstTwoThirds, LastTwoThirds],
+        &[FirstThird, CenterThird, LastThird, FirstTwoThirds, CenterTwoThirds, LastTwoThirds],
         &config,
     )?;
     let sizing = group(

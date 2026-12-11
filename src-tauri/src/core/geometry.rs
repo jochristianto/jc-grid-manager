@@ -219,6 +219,7 @@ pub fn target_for_with(
         LastThird => Some(long_axis_slice(work, (2 - step % 3) as f64 / 3.0, 1.0 / 3.0)),
         // Two-thirds — same orientation rule, anchored to the first or last edge (issue 009).
         FirstTwoThirds => Some(long_axis_slice(work, 0.0, 2.0 / 3.0)),
+        CenterTwoThirds => Some(long_axis_slice(work, 1.0 / 6.0, 2.0 / 3.0)),
         LastTwoThirds => Some(long_axis_slice(work, 1.0 / 3.0, 2.0 / 3.0)),
         // Corners — quarter cells, half width × half height (issue 010).
         TopLeft => Some(fraction_to_rect(work, (0.0, 0.0, 0.5, 0.5))),
@@ -434,6 +435,7 @@ mod tests {
         let work = Rect::new(0.0, 0.0, 900.0, 600.0);
         let f = |a| target_for(a, 0, Rect::ZERO, work, &[]).unwrap();
         assert_eq!(f(Action::FirstTwoThirds), Rect::new(0.0, 0.0, 600.0, 600.0));
+        assert_eq!(f(Action::CenterTwoThirds), Rect::new(150.0, 0.0, 600.0, 600.0));
         assert_eq!(f(Action::LastTwoThirds), Rect::new(300.0, 0.0, 600.0, 600.0));
     }
 
@@ -447,6 +449,7 @@ mod tests {
         assert_eq!(f(Action::CenterThird), row(400.0, 300.0));
         assert_eq!(f(Action::LastThird), row(700.0, 300.0));
         assert_eq!(f(Action::FirstTwoThirds), row(100.0, 600.0));
+        assert_eq!(f(Action::CenterTwoThirds), row(250.0, 600.0));
         assert_eq!(f(Action::LastTwoThirds), row(400.0, 600.0));
     }
 

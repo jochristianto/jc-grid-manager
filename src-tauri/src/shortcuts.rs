@@ -214,7 +214,7 @@ fn canonical_bind(action: Action) -> Option<Bind> {
         NextDisplay => Some(Bind::base_with(Modifiers::SUPER, Code::ArrowRight)),
         PreviousDisplay => Some(Bind::base_with(Modifiers::SUPER, Code::ArrowLeft)),
         // Menu-only (no default shortcut); the user can bind these later (issue 020).
-        CenterHalf | AlmostMaximize | MoveLeft | MoveRight | MoveUp | MoveDown | FirstFourth
+        CenterTwoThirds | CenterHalf | AlmostMaximize | MoveLeft | MoveRight | MoveUp | MoveDown | FirstFourth
         | SecondFourth | ThirdFourth | LastFourth | SixthTopLeft | SixthTopCenter
         | SixthTopRight | SixthBottomLeft | SixthBottomCenter | SixthBottomRight => None,
     }
