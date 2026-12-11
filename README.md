@@ -41,18 +41,22 @@ desktop (developed and tested on 26.04).
    rustup default stable
    ```
 
-2. Install [Node.js](https://nodejs.org/en/download) **20.19 or newer** (check with `node --version`),
-   then pnpm. If Node came from `apt`, the second command needs `sudo`.
-
-   ```sh
-   npm install -g pnpm
-   ```
-
-3. Get the code, build the package, and install it:
+2. Get the code, then install Node.js and pnpm. The project's Node version is in
+   [`.nvmrc`](.nvmrc), so with [nvm](https://github.com/nvm-sh/nvm), `nvm install` picks it up:
 
    ```sh
    git clone https://github.com/jochristianto/jc-grid-manager.git
    cd jc-grid-manager
+   nvm install
+   npm install -g pnpm
+   ```
+
+   Without nvm, install [Node.js](https://nodejs.org/en/download) **20.19 or newer** yourself and
+   skip `nvm install`. If Node came from `apt`, `npm install -g pnpm` needs `sudo`.
+
+3. Build the package and install it:
+
+   ```sh
    pnpm install
    pnpm tauri build --bundles deb
    sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
@@ -65,7 +69,7 @@ desktop (developed and tested on 26.04).
 To have it start by itself, turn on **Settings → General → Launch at login**. Updating, removing,
 and fixing problems are covered in [`docs/install.md`](docs/install.md#ubuntu).
 
-To work on the code instead of installing it, do steps 1–2 and then see
+To work on the code instead of installing it, do steps 1–2, run `pnpm install`, and then see
 [Run the dev app](#run-the-dev-app).
 
 ## Default shortcuts
@@ -128,8 +132,10 @@ docs/                      # idea.md (design), install.md, dev-signing.md, issue
 
 ## Prerequisites
 
-- **[Node.js](https://nodejs.org/)** 20.19+ (or 22.12+) and **[pnpm](https://pnpm.io/)**
-  (`npm install -g pnpm`) — the repo uses `pnpm` and ships a `pnpm-lock.yaml`.
+- **[Node.js](https://nodejs.org/)** — the version in [`.nvmrc`](.nvmrc) (run `nvm install` if you
+  use [nvm](https://github.com/nvm-sh/nvm)); 20.19+ or 22.12+ also work.
+- **[pnpm](https://pnpm.io/)** (`npm install -g pnpm`) — the repo uses `pnpm` and ships a
+  `pnpm-lock.yaml`.
 - **[Rust](https://www.rust-lang.org/tools/install)** (stable) via `rustup`.
 - **Tauri v2 system dependencies** for your OS — see
   [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
