@@ -8,6 +8,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { GeneralSection } from "./GeneralSection";
 import { ShortcutEditor } from "./ShortcutEditor";
 import { IS_LINUX } from "../lib/format";
+import { onShowAbout } from "../lib/tauriBridge";
 
 type Tab = "shortcuts" | "general" | "about";
 
@@ -21,6 +22,13 @@ const PROJECT_URL = "https://github.com/jochristianto/jc-grid-manager";
 
 export function SettingsWindow() {
   const [tab, setTab] = useState<Tab>("shortcuts");
+
+  useEffect(() => {
+    const unlisten = onShowAbout(() => setTab("about"));
+    return () => {
+      void unlisten.then((un) => un());
+    };
+  }, []);
 
   return (
     <div className="settings">

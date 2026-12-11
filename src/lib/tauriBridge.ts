@@ -117,6 +117,11 @@ export function onBindingsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(EVENT_BINDINGS_CHANGED, () => handler());
 }
 
+/** Subscribe to the top-bar menu's "About" row (Linux); resolves to the unlisten fn. */
+export function onShowAbout(handler: () => void): Promise<UnlistenFn> {
+  return listen("show-about", () => handler());
+}
+
 /** macOS Accessibility permission state (issue 030). Always `"trusted"` off macOS. */
 export function getAccessibilityState(): Promise<AccessibilityState> {
   return invoke("get_accessibility_state");

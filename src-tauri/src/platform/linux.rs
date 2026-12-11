@@ -23,15 +23,22 @@ use crate::core::geometry::{display_for, Rect};
 const EXTENSION_UUID: &str = "jc-grid-manager@jochristianto.com";
 
 /// The extension's files, embedded so any build (dev, `.deb`) can install them.
-const EXTENSION_FILES: [(&str, &str); 2] = [
+const EXTENSION_FILES: [(&str, &[u8]); 5] = [
     (
         "metadata.json",
-        include_str!("../../gnome-extension/metadata.json"),
+        include_bytes!("../../gnome-extension/metadata.json"),
     ),
     (
         "extension.js",
-        include_str!("../../gnome-extension/extension.js"),
+        include_bytes!("../../gnome-extension/extension.js"),
     ),
+    ("menu.js", include_bytes!("../../gnome-extension/menu.js")),
+    (
+        "stylesheet.css",
+        include_bytes!("../../gnome-extension/stylesheet.css"),
+    ),
+    // The app's own icon, for the top-bar button.
+    ("icon.png", include_bytes!("../../icons/128x128.png")),
 ];
 
 #[zbus::proxy(
@@ -52,6 +59,8 @@ trait Bridge {
         height: i32,
     ) -> zbus::Result<()>;
     fn beep(&self) -> zbus::Result<()>;
+    fn set_menu(&self, description: &str) -> zbus::Result<()>;
+    fn activate_process_window(&self, pid: u32) -> zbus::Result<()>;
     fn grab_accelerator(&self, accelerator: &str) -> zbus::Result<bool>;
     fn ungrab_accelerator(&self, accelerator: &str) -> zbus::Result<()>;
     fn ungrab_all(&self) -> zbus::Result<()>;
@@ -60,6 +69,8 @@ trait Bridge {
     fn accelerator_activated(&self, accelerator: String) -> zbus::Result<()>;
     #[zbus(signal)]
     fn focus_changed(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn menu_activated(&self, id: String) -> zbus::Result<()>;
 }
 
 /// The shared session-bus proxy. Built once; it stays valid across extension restarts because it
@@ -91,6 +102,48 @@ pub fn beep() {
     if let Ok(b) = bridge() {
         let _ = b.beep();
     }
+}
+
+/// Have the extension draw the top-bar menu described by `description` (JSON).
+pub fn set_menu(description: &str) -> Result<(), String> {
+    bridge()?.set_menu(description).map_err(call_error)
+}
+
+/// Bring this app's window to the front. Wayland doesn't let the app do that itself.
+pub fn raise_own_window() {
+    if let Ok(b) = bridge() {
+        let _ = b.activate_process_window(std::process::id());
+    }
+}
+
+/// Call `handler` on a background thread with the id of each menu row the user picks.
+pub fn on_menu_activated(handler: impl Fn(String) + Send + 'static) {
+    let Ok(signals) = bridge().and_then(|b| b.receive_menu_activated().map_err(call_error)) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for signal in signals {
+            if let Ok(args) = signal.args() {
+                handler(args.id);
+            }
+        }
+    });
+}
+
+/// Call `handler` on a background thread whenever the extension appears or disappears.
+pub fn on_extension_changed(handler: impl Fn() + Send + 'static) {
+    let Ok(owners) = bridge().and_then(|b| {
+        b.inner()
+            .receive_owner_changed()
+            .map_err(call_error)
+    }) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for _ in owners {
+            handler();
+        }
+    });
 }
 
 /// A window as the extension identifies it, with the owning app captured at lookup time.

@@ -1,8 +1,9 @@
 // JC Grid Manager Bridge — the GNOME half of the Linux platform shim.
 //
 // Wayland does not let an ordinary app move other apps' windows or grab global keys; only the
-// compositor can. This extension runs inside GNOME Shell and exposes exactly those operations on
-// the session bus. It holds no placement logic: all geometry lives in the app's Rust core.
+// compositor can. This extension runs inside GNOME Shell and exposes those operations on the
+// session bus, plus the app's top-bar menu. It holds no placement logic: all geometry lives in
+// the app's Rust core.
 // The Rust side of this interface is src/platform/linux.rs.
 
 import Gio from 'gi://Gio';
@@ -12,6 +13,8 @@ import Shell from 'gi://Shell';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {TopBarMenu} from './menu.js';
 
 const BUS_NAME = 'com.jochristianto.JcGridManager.Shell';
 const OBJECT_PATH = '/com/jochristianto/JcGridManager/Shell';
@@ -39,6 +42,12 @@ const INTERFACE = `
       <arg type="i" direction="in" name="height"/>
     </method>
     <method name="Beep"/>
+    <method name="ActivateProcessWindow">
+      <arg type="u" direction="in" name="pid"/>
+    </method>
+    <method name="SetMenu">
+      <arg type="s" direction="in" name="description"/>
+    </method>
     <method name="GrabAccelerator">
       <arg type="s" direction="in" name="accelerator"/>
       <arg type="b" direction="out" name="granted"/>
@@ -51,6 +60,9 @@ const INTERFACE = `
       <arg type="s" name="accelerator"/>
     </signal>
     <signal name="FocusChanged"/>
+    <signal name="MenuActivated">
+      <arg type="s" name="id"/>
+    </signal>
   </interface>
 </node>`;
 
@@ -59,6 +71,8 @@ const INTERFACE = `
 const POLL_MS = 10;
 const STABLE_MS = 80;
 const TIMEOUT_MS = 400;
+// How long a window that was just shown takes to appear.
+const MAP_MS = 200;
 
 const frameOf = window => {
     const r = window.get_frame_rect();
@@ -68,14 +82,20 @@ const frameOf = window => {
 const sameFrame = (a, b) => a.every((v, i) => v === b[i]);
 
 class Bridge {
-    constructor() {
+    constructor(extensionPath) {
+        this._iconPath = `${extensionPath}/icon.png`;
         // accelerator string → {action, owner}
         this._grabs = new Map();
-        // bus name → watch id, so a client's grabs are released when it exits or crashes
+        // bus name → watch id, so a client's grabs and menu are removed when it exits or crashes
         this._owners = new Map();
         // GLib source id → D-Bus invocation still waiting for its window to settle
         this._pending = new Map();
+        // GLib source ids of window activations still to run
+        this._activations = new Set();
         this._lastFocused = null;
+        // The top-bar menu, present while the app that asked for it is running.
+        this._menu = null;
+        this._menuOwner = null;
 
         this._dbus = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
         this._dbus.export(Gio.DBus.session, OBJECT_PATH);
@@ -108,6 +128,10 @@ class Bridge {
             invocation.return_value(null);
         }
         this._pending.clear();
+        for (const sourceId of this._activations)
+            GLib.source_remove(sourceId);
+        this._activations.clear();
+        this._removeMenu();
         for (const accelerator of [...this._grabs.keys()])
             this._release(accelerator);
         for (const watchId of this._owners.values())
@@ -213,6 +237,36 @@ class Bridge {
         global.display.get_sound_player().play_from_theme('bell', 'Nothing to do', null);
     }
 
+    // Wayland doesn't let an app raise its own window, so it asks us to.
+    ActivateProcessWindow(pid) {
+        const sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MAP_MS, () => {
+            this._activations.delete(sourceId);
+            const window = global.get_window_actors()
+                .map(actor => actor.meta_window)
+                .find(w => w.get_pid() === pid);
+            if (window)
+                Main.activateWindow(window);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._activations.add(sourceId);
+    }
+
+    SetMenuAsync([description], invocation) {
+        this._menu ??= new TopBarMenu(this._iconPath, id => {
+            this._dbus.emit_signal('MenuActivated', new GLib.Variant('(s)', [id]));
+        });
+        this._menu.update(description);
+        this._menuOwner = invocation.get_sender();
+        this._watch(this._menuOwner);
+        invocation.return_value(null);
+    }
+
+    _removeMenu() {
+        this._menu?.destroy();
+        this._menu = null;
+        this._menuOwner = null;
+    }
+
     GrabAcceleratorAsync([accelerator], invocation) {
         const owner = invocation.get_sender();
         const reply = granted => invocation.return_value(new GLib.Variant('(b)', [granted]));
@@ -265,6 +319,8 @@ class Bridge {
                     if (grab.owner === owner)
                         this._release(accelerator);
                 }
+                if (this._menuOwner === owner)
+                    this._removeMenu();
                 Gio.bus_unwatch_name(this._owners.get(owner));
                 this._owners.delete(owner);
             }));
@@ -273,7 +329,7 @@ class Bridge {
 
 export default class JcGridManagerExtension extends Extension {
     enable() {
-        this._bridge = new Bridge();
+        this._bridge = new Bridge(this.path);
     }
 
     disable() {
