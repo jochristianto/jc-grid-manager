@@ -13,10 +13,11 @@ use tauri::menu::{
     Submenu,
 };
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Listener, Manager, Wry};
 
 use super::{
-    ignore_status, open_main_window, sections, IGNORE_ID, QUIT_ID, SETTINGS_ID, SUBMENUS,
+    ignore_status, open_main_window, sections, shortcuts_enabled, toggle_shortcuts, IGNORE_ID,
+    QUIT_ID, SETTINGS_ID, SHORTCUTS_ID, SHORTCUTS_LABEL, SUBMENUS,
 };
 use crate::config::{self, Config, ConfigState};
 use crate::core::actions::Action;
@@ -47,6 +48,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Dynamic "Ignore [App]" (022): generic until the first hover fills in the frontmost app.
     let ignore =
         CheckMenuItem::with_id(app, IGNORE_ID, "Ignore Current App", true, false, None::<&str>)?;
+    let shortcuts = CheckMenuItem::with_id(
+        app,
+        SHORTCUTS_ID,
+        SHORTCUTS_LABEL,
+        true,
+        config.shortcuts_enabled,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, None::<&str>)?;
     // Native About panel (name + version from the bundle), no frontend needed. No "Check for
     // Updates…" item — out of scope for v1 (§4/§9).
@@ -63,6 +72,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, QUIT_ID, "Quit JC Grid Manager", true, None::<&str>)?;
     menu.append_items(&[
         &PredefinedMenuItem::separator(app)?,
+        &shortcuts,
         &ignore,
         &PredefinedMenuItem::separator(app)?,
         &settings,
@@ -81,6 +91,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(move |app, event| match event.id.as_ref() {
             QUIT_ID => app.exit(0),
             SETTINGS_ID => open_main_window(app),
+            SHORTCUTS_ID => toggle_shortcuts(app),
             IGNORE_ID => match config::toggle_ignore_current_app(app.clone(), app.state()) {
                 Ok(_) => refresh_ignore_item(app, &ignore_for_menu),
                 Err(e) => eprintln!("[jc-grid-manager] toggle ignore — {}", e.message),
@@ -99,6 +110,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    // The switch can also be flipped from the settings window.
+    let app_for_sync = app.clone();
+    app.listen_any("bindings-changed", move |_| {
+        let app = app_for_sync.clone();
+        let item = shortcuts.clone();
+        let _ = app_for_sync.run_on_main_thread(move || {
+            let _ = item.set_checked(shortcuts_enabled(&app));
+        });
+    });
 
     Ok(())
 }

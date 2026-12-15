@@ -12,7 +12,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
-use super::{ignore_status, open_main_window, sections, IGNORE_ID, QUIT_ID, SETTINGS_ID, SUBMENUS};
+use super::{
+    ignore_status, open_main_window, sections, toggle_shortcuts, IGNORE_ID, QUIT_ID, SETTINGS_ID,
+    SHORTCUTS_ID, SHORTCUTS_LABEL, SUBMENUS,
+};
 use crate::config::{self, Config, ConfigState};
 use crate::core::actions::Action;
 use crate::core::preview;
@@ -56,6 +59,7 @@ fn action_entry(action: Action, config: &Config) -> Entry {
         // The shared hint draws Super as ⌘, which means nothing on a PC keyboard.
         hint: config
             .effective_bind(action)
+            .filter(|_| config.shortcuts_enabled)
             .map(|bind| bind.hint().replace('⌘', " Super ")),
         icon: Some(preview::shapes(action)),
         checked: false,
@@ -74,6 +78,7 @@ fn description(config: &Config, multiple_displays: bool, ignore: (String, bool))
     }));
     entries.extend([
         Entry::Separator,
+        plain(SHORTCUTS_ID, SHORTCUTS_LABEL, config.shortcuts_enabled),
         plain(IGNORE_ID, ignore.0, ignore.1),
         Entry::Separator,
         plain(SETTINGS_ID, "Settings…", false),
@@ -114,6 +119,8 @@ fn handle_click(app: &AppHandle, id: &str) {
             show_settings(app);
             let _ = app.emit("show-about", ());
         }
+        // Republished by the `bindings-changed` listener.
+        SHORTCUTS_ID => toggle_shortcuts(app),
         IGNORE_ID => {
             if let Err(e) = config::toggle_ignore_current_app(app.clone(), app.state()) {
                 eprintln!("[jc-grid-manager] toggle ignore — {}", e.message);

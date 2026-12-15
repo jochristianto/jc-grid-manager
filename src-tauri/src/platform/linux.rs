@@ -23,7 +23,7 @@ use crate::core::geometry::{display_for, Rect};
 const EXTENSION_UUID: &str = "jc-grid-manager@jochristianto.com";
 
 /// The extension's files, embedded so any build (dev, `.deb`) can install them.
-const EXTENSION_FILES: [(&str, &[u8]); 5] = [
+const EXTENSION_FILES: [(&str, &[u8]); 8] = [
     (
         "metadata.json",
         include_bytes!("../../gnome-extension/metadata.json"),
@@ -33,6 +33,15 @@ const EXTENSION_FILES: [(&str, &[u8]); 5] = [
         include_bytes!("../../gnome-extension/extension.js"),
     ),
     ("menu.js", include_bytes!("../../gnome-extension/menu.js")),
+    (
+        "dragSnap.js",
+        include_bytes!("../../gnome-extension/dragSnap.js"),
+    ),
+    ("zones.js", include_bytes!("../../gnome-extension/zones.js")),
+    (
+        "snapBar.js",
+        include_bytes!("../../gnome-extension/snapBar.js"),
+    ),
     (
         "stylesheet.css",
         include_bytes!("../../gnome-extension/stylesheet.css"),
@@ -60,6 +69,7 @@ trait Bridge {
     ) -> zbus::Result<()>;
     fn beep(&self) -> zbus::Result<()>;
     fn set_menu(&self, description: &str) -> zbus::Result<()>;
+    fn set_drag_snap(&self, config: &str) -> zbus::Result<bool>;
     fn activate_process_window(&self, pid: u32) -> zbus::Result<()>;
     fn grab_accelerator(&self, accelerator: &str) -> zbus::Result<bool>;
     fn ungrab_accelerator(&self, accelerator: &str) -> zbus::Result<()>;
@@ -71,6 +81,14 @@ trait Bridge {
     fn focus_changed(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn menu_activated(&self, id: String) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn window_dropped(
+        &self,
+        window: u64,
+        zone: String,
+        monitor: u32,
+        baseline: (i32, i32, i32, i32),
+    ) -> zbus::Result<()>;
 }
 
 /// The shared session-bus proxy. Built once; it stays valid across extension restarts because it
@@ -107,6 +125,55 @@ pub fn beep() {
 /// Have the extension draw the top-bar menu described by `description` (JSON).
 pub fn set_menu(description: &str) -> Result<(), String> {
     bridge()?.set_menu(description).map_err(call_error)
+}
+
+/// The drag-to-snap settings last asked for, re-sent whenever the extension (re)appears.
+static DRAG_SNAP: Mutex<Option<String>> = Mutex::new(None);
+
+/// Send the drag-to-snap settings (JSON, see [`crate::drag_snap`]) to the extension. `Ok(true)`
+/// means another tiling extension is running and will also react to drags.
+pub fn set_drag_snap(config: &str) -> Result<bool, String> {
+    *DRAG_SNAP.lock().unwrap() = Some(config.to_string());
+    bridge()?.set_drag_snap(config).map_err(call_error)
+}
+
+fn resend_drag_snap() {
+    let config = DRAG_SNAP.lock().unwrap().clone();
+    if let (Some(config), Ok(b)) = (config, bridge()) {
+        if let Err(e) = b.set_drag_snap(&config) {
+            eprintln!("[jc-grid-manager] drag to snap unavailable: {e}");
+        }
+    }
+}
+
+/// A window the user dropped on a snap zone.
+pub struct Drop {
+    pub window: u64,
+    /// The zone or snap-bar cell, for [`crate::drag_snap::target`].
+    pub zone: String,
+    /// Index of the display it was dropped on, as in [`Platform::displays`].
+    pub monitor: usize,
+    /// The window's frame before the drag.
+    pub baseline: Rect,
+}
+
+/// Call `handler` on a background thread for each window dropped on a snap zone.
+pub fn on_drop(handler: impl Fn(Drop) + Send + 'static) {
+    let Ok(signals) = bridge().and_then(|b| b.receive_window_dropped().map_err(call_error)) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for signal in signals {
+            if let Ok(args) = signal.args() {
+                handler(Drop {
+                    window: args.window,
+                    zone: args.zone,
+                    monitor: args.monitor as usize,
+                    baseline: rect_from(args.baseline),
+                });
+            }
+        }
+    });
 }
 
 /// Bring this app's window to the front. Wayland doesn't let the app do that itself.
@@ -151,6 +218,17 @@ pub struct LinuxWindow {
     id: u64,
     app_id: String,
     app_name: String,
+}
+
+impl LinuxWindow {
+    /// A window known only by id, for moving one that may not have focus.
+    pub fn from_id(id: u64) -> Self {
+        LinuxWindow {
+            id,
+            app_id: String::new(),
+            app_name: String::new(),
+        }
+    }
 }
 
 pub struct LinuxPlatform;
@@ -380,6 +458,7 @@ pub fn listen(on_shortcut: impl Fn(Shortcut) + Send + 'static) -> Result<(), Str
         for owner in owners {
             if owner.is_some() {
                 grab_wanted();
+                resend_drag_snap();
             }
         }
     });

@@ -7,9 +7,11 @@
 //! This module says what goes in the menu, following Rectangle's layout. Drawing it is per OS:
 //! `native` (macOS / Windows) or `gnome` (Linux, via our GNOME extension).
 
+use std::sync::Mutex;
+
 use tauri::{AppHandle, Manager};
 
-use crate::config;
+use crate::config::{self, ConfigState};
 use crate::core::actions::Action;
 
 #[cfg(target_os = "linux")]
@@ -24,6 +26,9 @@ pub use native::setup;
 
 /// Menu id of the dynamic "Ignore [App]" item; action rows use [`Action::id`].
 const IGNORE_ID: &str = "ignore-current-app";
+/// Menu id of the master switch for global shortcuts.
+const SHORTCUTS_ID: &str = "shortcuts-enabled";
+const SHORTCUTS_LABEL: &str = "Keyboard Shortcuts";
 const SETTINGS_ID: &str = "settings";
 const QUIT_ID: &str = "quit";
 
@@ -92,6 +97,20 @@ fn ignore_status(app: &AppHandle) -> (String, bool) {
     match config::get_frontmost_app(app.state()) {
         Ok(status) => (format!("Ignore \"{}\"", status.name), status.ignored),
         Err(_) => ("Ignore Current App".to_string(), false),
+    }
+}
+
+fn shortcuts_enabled(app: &AppHandle) -> bool {
+    let state = app.state::<Mutex<ConfigState>>();
+    let enabled = state.lock().unwrap().config.shortcuts_enabled;
+    enabled
+}
+
+/// Flip the master switch from the menu.
+fn toggle_shortcuts(app: &AppHandle) {
+    let enabled = !shortcuts_enabled(app);
+    if let Err(e) = config::set_shortcuts_enabled(app.clone(), app.state(), enabled) {
+        eprintln!("[jc-grid-manager] toggle shortcuts — {}", e.message);
     }
 }
 

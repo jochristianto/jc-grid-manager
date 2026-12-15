@@ -29,6 +29,8 @@ export interface Tunables {
 export interface Config {
   version: number;
   bindings: Record<string, Bind>;
+  shortcuts_enabled: boolean;
+  drag_snap: boolean;
   tunables: Tunables;
   ignore_apps: string[];
   autostart: boolean;
@@ -63,6 +65,9 @@ export type TunableKey = keyof Tunables;
 /** macOS Accessibility permission state for onboarding (issue 030). */
 export type AccessibilityState = "trusted" | "never_asked" | "denied";
 
+/** Whether drag-to-snap works here. `"unsupported"` off Linux, where the OS does it itself. */
+export type DragSnapState = "unsupported" | "ready" | "conflict" | "needs_relogin";
+
 /** A platform-specific shortcut warning (Windows Ctrl+Alt conflicts, issue 027). */
 export interface PlatformNotice {
   title: string;
@@ -94,6 +99,18 @@ export function resetAllBindings(): Promise<void> {
 
 export function setTunable(key: TunableKey, value: number): Promise<void> {
   return invoke("set_tunable", { key, value });
+}
+
+export function setShortcutsEnabled(enabled: boolean): Promise<void> {
+  return invoke("set_shortcuts_enabled", { enabled });
+}
+
+export function setDragSnap(enabled: boolean): Promise<void> {
+  return invoke("set_drag_snap", { enabled });
+}
+
+export function getDragSnapState(): Promise<DragSnapState> {
+  return invoke("get_drag_snap_state");
 }
 
 export function getAutostart(): Promise<boolean> {

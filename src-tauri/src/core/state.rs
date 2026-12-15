@@ -13,7 +13,8 @@ use crate::core::geometry::Rect;
 /// One remembered snap run (§7). Single record for now; a small MRU list is a later upgrade.
 #[derive(Debug, Clone, Copy)]
 struct SnapRecord {
-    action: Action,
+    /// `None` for a snap no action matches, which only Restore can follow up.
+    action: Option<Action>,
     /// Index into the action's cycle table.
     step: usize,
     /// The frame we actually set, re-read after `set_frame`.
@@ -55,7 +56,7 @@ impl SnapState {
         target: impl FnOnce(usize) -> Option<Rect>,
     ) -> Option<Rect> {
         let continues = self.record.is_some_and(|r| {
-            r.action == action
+            r.action == Some(action)
                 && r.work_area.approx_eq(work_area)
                 && r.last_set.approx_eq(current_frame)
         });
@@ -68,13 +69,32 @@ impl SnapState {
 
         let target = target(step)?; // geometry not implemented → record untouched
         self.record = Some(SnapRecord {
-            action,
+            action: Some(action),
             step,
             last_set: target, // provisional until record_result stores the re-read frame
             baseline,
             work_area,
         });
         Some(target)
+    }
+
+    /// Start a run from a snap that didn't come from a key press (a window dropped on an edge):
+    /// the window is now at `landed`, and was at `baseline` before.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn record_snap(
+        &mut self,
+        action: Option<Action>,
+        baseline: Rect,
+        work_area: Rect,
+        landed: Rect,
+    ) {
+        self.record = Some(SnapRecord {
+            action,
+            step: 0,
+            last_set: landed,
+            baseline,
+            work_area,
+        });
     }
 
     /// Store the frame the window actually landed at (re-read after `set_frame`), so the next
@@ -196,6 +216,30 @@ mod tests {
         let none = s.next_target(Action::Maximize, start, WORK, 1, |_| None);
         assert_eq!(none, None);
         assert_eq!(s.baseline(), Some(start)); // unchanged
+    }
+
+    #[test]
+    fn a_dropped_window_cycles_and_restores_like_a_pressed_one() {
+        let mut s = SnapState::new();
+        let before = Rect::new(40.0, 50.0, 300.0, 200.0);
+        let half = fraction_to_rect(WORK, Half::Left.cycle()[0]);
+        s.record_snap(Some(Action::LeftHalf), before, WORK, half);
+        assert_eq!(s.baseline(), Some(before));
+        let next = apply(&mut s, Action::LeftHalf, Half::Left, half, WORK);
+        assert_eq!(next, fraction_to_rect(WORK, Half::Left.cycle()[1]));
+        assert_eq!(s.baseline(), Some(before));
+    }
+
+    #[test]
+    fn a_dropped_window_with_no_action_can_still_be_restored() {
+        let mut s = SnapState::new();
+        let before = Rect::new(40.0, 50.0, 300.0, 200.0);
+        let cell = Rect::new(0.0, 0.0, 500.0, 266.0);
+        s.record_snap(None, before, WORK, cell);
+        assert_eq!(s.baseline(), Some(before));
+        // A key press afterwards is a fresh grab, not a cycle.
+        let next = apply(&mut s, Action::LeftHalf, Half::Left, cell, WORK);
+        assert_eq!(next, fraction_to_rect(WORK, Half::Left.cycle()[0]));
     }
 
     #[test]
