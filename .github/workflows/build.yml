@@ -83,7 +83,20 @@ jobs:
         run: node --test src-tauri/gnome-extension/zones.test.js
 
       - name: Build the installer
-        run: pnpm tauri build ${{ matrix.args }}
+        # bash on every runner: Windows would otherwise run this script in PowerShell.
+        shell: bash
+        # macOS runners sometimes fail to make the .dmg because hdiutil finds the disk busy
+        # (actions/runner-images#7522), so try up to three times there. The retries are verbose
+        # because Tauri otherwise hides what its DMG script printed.
+        run: |
+          if pnpm tauri build ${{ matrix.args }}; then exit 0; fi
+          [ "$RUNNER_OS" = macOS ] || exit 1
+          for attempt in 2 3; do
+            echo "::warning::The installer build failed. Starting attempt $attempt of 3."
+            sleep 30
+            if pnpm tauri build --verbose ${{ matrix.args }}; then exit 0; fi
+          done
+          exit 1
         env:
           # Ad-hoc signature (macOS only): without one, a downloaded app is reported as damaged.
           APPLE_SIGNING_IDENTITY: "-"
