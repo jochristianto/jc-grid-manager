@@ -11,6 +11,7 @@ use crate::config::ConfigState;
 use crate::core::actions::Action;
 use crate::core::state::SnapState;
 use tauri::Manager;
+use tauri_plugin_autostart::ManagerExt;
 #[cfg(not(target_os = "linux"))]
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_global_shortcut::Shortcut;
@@ -19,6 +20,9 @@ use tauri_plugin_global_shortcut::Shortcut;
 /// must see the previous snap. Guarded by a `Mutex`; today it is only ever touched from the
 /// main thread (snaps run there), so contention is nil.
 static SNAP_STATE: LazyLock<Mutex<SnapState>> = LazyLock::new(|| Mutex::new(SnapState::new()));
+
+/// Passed by the login item only, so a launch at login stays in the tray.
+const AUTOSTART_ARG: &str = "--autostart";
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -112,7 +116,7 @@ pub fn run() {
         // login item is the source of truth; config (020) mirrors it for the settings UI.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![AUTOSTART_ARG]),
         ));
 
     // Linux grabs its shortcuts through the GNOME extension instead (see `hotkeys`).
@@ -180,7 +184,25 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+            // Login items written by older versions lack `AUTOSTART_ARG`; rewrite ours. Release
+            // builds only, so `tauri dev` never points the login item at a debug binary.
+            if !cfg!(debug_assertions) {
+                let autolaunch = app.autolaunch();
+                if autolaunch.is_enabled().unwrap_or(false) {
+                    if let Err(e) = autolaunch.enable() {
+                        eprintln!("[jc-grid-manager] could not update the login item: {e}");
+                    }
+                }
+            }
+
             if let Some(window) = app.get_webview_window("main") {
+                // The window starts hidden (tauri.conf `visible`). Show it when the user opened
+                // the app, or when it still needs window-control access and must onboard them.
+                let at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+                if !at_login || !platform::accessibility_trusted() {
+                    let _ = window.show();
+                }
+
                 let win = window.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
