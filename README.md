@@ -273,19 +273,27 @@ so Rust auto-detects `link.exe` in any terminal. Verify with:
 
 It should print the install path instead of nothing.
 
+## Automatic builds
+
+Every merge into `main` builds the `.deb`, `.msi` and `.dmg` on GitHub
+([`build.yml`](.github/workflows/build.yml)). Download them from the run's **Artifacts** section
+under the repository's **Actions** tab (you need to be signed in to GitHub; they are kept for 90
+days). Pull requests are built the same way. The installers are unsigned, and carry the version
+number in the repository, so merges between two version bumps share a file name.
+
 ## Releasing (manual)
 
-There's no CI — releases are cut by hand. The automated GitHub Actions build was removed because
-signing needs a paid developer account this project doesn't use yet, so a release is just a local
-build you publish yourself:
+Releases are still cut by hand, because signing needs a paid developer account this project doesn't
+use yet:
 
 1. **Bump the version** in lockstep across [`package.json`](package.json),
    [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json), and
    [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml), and summarize the changes in
    [`CHANGELOG.md`](CHANGELOG.md). (`src-tauri/Cargo.lock` isn't touched by the bump; `cargo` refreshes
    its version field on the next build.)
-2. **Build the installers** on each OS with `pnpm tauri build` (see [Build the app](#build-the-app)):
-   a `.dmg` on macOS, an `.msi` on Windows, and a `.deb` on Ubuntu.
+2. **Get the installers**: merge the bump into `main` and download them from that build (see
+   [Automatic builds](#automatic-builds)), or run `pnpm tauri build` on each OS (see
+   [Build the app](#build-the-app)).
 3. **Publish** by creating a GitHub Release + `vX.Y.Z` tag and attaching those artifacts yourself.
 
 ## Install & first run

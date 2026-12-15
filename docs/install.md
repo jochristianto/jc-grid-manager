@@ -10,8 +10,8 @@ upgrade, get the newer build and reinstall.
 
 ## Download
 
-Grab the artifact for your OS from the release you were given, or
-[build it yourself](../README.md#build-the-app):
+Grab the installer for your OS from the release you were given or from the latest
+[automatic build](../README.md#automatic-builds), or [build it yourself](../README.md#build-the-app):
 
 - **macOS:** `JC Grid Manager_<version>_<arch>.dmg`
 - **Windows:** `JC Grid Manager_<version>_<arch>_<lang>.msi` (WiX installer)
