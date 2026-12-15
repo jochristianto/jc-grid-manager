@@ -18,7 +18,8 @@
         "height": 600,
         "resizable": false,
         "maximizable": false,
-        "skipTaskbar": true
+        "skipTaskbar": true,
+        "visible": false
       }
     ],
     "security": {

@@ -78,7 +78,8 @@ desktops (KDE, Xfce, …) aren't supported. To build the `.deb` from source, fol
   from touching that program's windows.
 - **Settings…** in the menu is where you rebind shortcuts and change sizes. The settings window has
   a fixed size, and shortcuts leave it alone.
-- To start it automatically, turn on **Settings → General → Launch at login**.
+- To start it automatically, turn on **Settings → General → Launch at login**. At login the app
+  starts in the top bar without opening its window.
 
 The app removes Ctrl+Super+D from GNOME's "show desktop" shortcuts to use it for First Third;
 Super+D still shows the desktop.
