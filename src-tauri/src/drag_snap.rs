@@ -63,15 +63,18 @@ mod linux {
         Grid((u8, u8), (u8, u8)),
     }
 
-    type Layouts = [&'static [Cell]; 6];
+    type Layouts = [&'static [Cell]; 8];
 
-    /// The snap bar on a wide display: Windows 11's layouts.
+    /// The snap bar on a wide display: full screen, then Windows 11's layouts, with two thirds on
+    /// either side.
     const LANDSCAPE: Layouts = {
         use Action::*;
         use Cell::Do;
         [
+            &[Do(Maximize)],
             &[Do(LeftHalf), Do(RightHalf)],
             &[Do(FirstTwoThirds), Do(LastThird)],
+            &[Do(FirstThird), Do(LastTwoThirds)],
             &[Do(FirstThird), Do(CenterThird), Do(LastThird)],
             &[Do(LeftHalf), Do(TopRight), Do(BottomRight)],
             &[Do(TopLeft), Do(TopRight), Do(BottomLeft), Do(BottomRight)],
@@ -85,8 +88,10 @@ mod linux {
         use Action::*;
         use Cell::{Do, Grid};
         [
+            &[Do(Maximize)],
             &[Do(TopHalf), Do(BottomHalf)],
             &[Do(FirstTwoThirds), Do(LastThird)],
+            &[Do(FirstThird), Do(LastTwoThirds)],
             &[Do(FirstThird), Do(CenterThird), Do(LastThird)],
             &[Do(LeftHalf), Do(RightHalf)],
             &[Do(TopLeft), Do(TopRight), Do(BottomLeft), Do(BottomRight)],
@@ -217,9 +222,9 @@ mod linux {
 
         #[test]
         fn thirds_follow_the_display() {
-            assert_eq!(rect("landscape/2/1").2, 1.0 / 3.0); // a column
-            assert_eq!(rect("portrait/2/1").3, 1.0 / 3.0); // a row
-            assert_eq!(rect("portrait/2/1").2, 1.0);
+            assert_eq!(rect("landscape/4/1").2, 1.0 / 3.0); // a column
+            assert_eq!(rect("portrait/4/1").3, 1.0 / 3.0); // a row
+            assert_eq!(rect("portrait/4/1").2, 1.0);
         }
 
         #[test]
