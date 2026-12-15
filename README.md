@@ -278,8 +278,8 @@ It should print the install path instead of nothing.
 Every merge into `main` builds the `.deb`, `.msi` and `.dmg` on GitHub
 ([`build.yml`](.github/workflows/build.yml)). Download them from the run's **Artifacts** section
 under the repository's **Actions** tab (you need to be signed in to GitHub; they are kept for 90
-days). Pull requests are built the same way. The installers are unsigned, and carry the version
-number in the repository, so merges between two version bumps share a file name.
+days). Pull requests aren't built. The installers are unsigned, and carry the version number in
+the repository, so merges between two version bumps share a file name.
 
 ## Releasing (manual)
 

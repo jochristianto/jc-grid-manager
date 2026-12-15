@@ -1,12 +1,10 @@
 name: Build installers
 
 # Builds the unsigned .deb, .msi and .dmg for every merge into `main`, and keeps them as
-# downloadable artifacts of the run. Pull requests build too, so a change that breaks one
-# platform shows up before it is merged. Nothing is published as a release.
+# downloadable artifacts of the run. Pull requests don't build. Nothing is published as a
+# release.
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch:
 
