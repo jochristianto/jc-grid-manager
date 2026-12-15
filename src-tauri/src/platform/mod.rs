@@ -143,6 +143,27 @@ pub fn restore(state: &mut SnapState) -> Result<bool, String> {
     Ok(is_effective(before, baseline, after))
 }
 
+/// Finish a drag-to-snap: move the dropped window to `fraction` of the display it was dropped on,
+/// and remember where it came from so Restore works, and repeat presses of `action` carry on. `Ok(false)` is the same total no-op as in [`perform`].
+#[cfg(target_os = "linux")]
+pub fn snap_dropped(
+    drop: &linux::Drop,
+    action: Option<Action>,
+    fraction: (f64, f64, f64, f64),
+    state: &mut SnapState,
+) -> Result<bool, String> {
+    let p = platform();
+    let win = linux::LinuxWindow::from_id(drop.window);
+    let displays = p.displays();
+    let work = *displays.get(drop.monitor).ok_or("that display is gone")?;
+    let current = p.frame(&win);
+    let target = crate::core::geometry::fraction_to_rect(work, fraction);
+    p.set_frame(&win, target)?;
+    let actual = p.frame(&win);
+    state.record_snap(action, drop.baseline, work, actual);
+    Ok(is_effective(current, target, actual))
+}
+
 /// Identity of the focused window's owning app (idea.md §4 ignore list). Resolves through the
 /// same focused-window path as [`perform`], so it needs Accessibility and — like `perform` — must
 /// run on the main thread. Backs the ignore check in dispatch and the tray "Ignore [App]" item.

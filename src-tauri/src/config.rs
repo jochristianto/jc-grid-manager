@@ -15,6 +15,9 @@
 //! - `reset_binding(action: String) -> Result<(), BindingError>`
 //! - `reset_all_bindings() -> Result<(), BindingError>`
 //! - `set_tunable(key: String, value: f64) -> Result<(), BindingError>`
+//! - `set_shortcuts_enabled(enabled: bool) -> Result<(), BindingError>`  — the master switch
+//! - `set_drag_snap(enabled: bool) -> Result<(), BindingError>`  — snap windows by dragging (Linux)
+//! - `get_drag_snap_state() -> "unsupported" | "ready" | "conflict" | "needs_relogin"`
 //! - `get_autostart() -> Result<bool, BindingError>`  — launch-at-login state (issue 023)
 //! - `set_autostart(enabled: bool) -> Result<(), BindingError>`
 //! - `get_frontmost_app() -> Result<IgnoreStatus, BindingError>`  — frontmost app + ignore state (022)
@@ -40,6 +43,7 @@ use tauri_plugin_global_shortcut::Shortcut;
 use crate::core::actions::Action;
 use crate::core::geometry::Tunables;
 use crate::core::preview;
+use crate::drag_snap;
 use crate::hotkeys;
 use crate::platform::{focused_app_identity, WindowIdentity};
 use crate::shortcuts::{default_bind, Bind};
@@ -60,6 +64,12 @@ pub struct Config {
     /// Shortcut overrides keyed by [`Action::id`]. An entry replaces the 004 default; a missing
     /// entry means "use the default". Menu-only actions gain a shortcut by adding an entry here.
     pub bindings: BTreeMap<String, Bind>,
+    /// Whether global shortcuts are held at all. Off releases every chord to the system and other
+    /// apps; the bindings themselves are kept.
+    pub shortcuts_enabled: bool,
+    /// Snap a window by dragging it to a screen edge or corner. Only Linux acts on it: Windows
+    /// and macOS have this built in.
+    pub drag_snap: bool,
     /// User-tunable sizing factors (Almost Maximize / Smaller / Larger).
     pub tunables: Tunables,
     /// App bundle ids / names to leave alone. Consumed by issue 022 (not wired here).
@@ -76,6 +86,8 @@ impl Default for Config {
         Config {
             version: CONFIG_VERSION,
             bindings: BTreeMap::new(),
+            shortcuts_enabled: true,
+            drag_snap: true,
             tunables: Tunables::DEFAULT,
             ignore_apps: Vec::new(),
             autostart: false,
@@ -131,6 +143,23 @@ impl ConfigState {
     pub fn new(config: Config) -> Self {
         let registry = config.registry();
         ConfigState { config, registry }
+    }
+}
+
+/// Make the held global shortcuts match `config`: release everything, then grab the effective
+/// registry unless shortcuts are switched off. A chord the OS refuses is logged, not fatal.
+pub fn apply_hotkeys(app: &AppHandle, config: &Config) {
+    hotkeys::unregister_all(app);
+    if !config.shortcuts_enabled {
+        return;
+    }
+    for (shortcut, action) in config.registry() {
+        if let Err(e) = hotkeys::register(app, shortcut) {
+            eprintln!(
+                "[jc-grid-manager] could not register {} ({shortcut:?}): {e}",
+                action.label()
+            );
+        }
     }
 }
 
@@ -285,6 +314,10 @@ pub fn set_binding(
     if let Some(old) = old_shortcut {
         hotkeys::unregister(&app, old);
     }
+    // With shortcuts off, the registration above was only the probe.
+    if !guard.config.shortcuts_enabled {
+        hotkeys::unregister(&app, new_shortcut);
+    }
 
     guard.config.bindings.insert(action.id().to_string(), bind);
     guard.registry = guard.config.registry();
@@ -313,7 +346,7 @@ pub fn reset_binding(
 
     if Some(old_shortcut) != default_shortcut {
         hotkeys::unregister(&app, old_shortcut);
-        if let Some(shortcut) = default_shortcut {
+        if let Some(shortcut) = default_shortcut.filter(|_| guard.config.shortcuts_enabled) {
             if let Err(e) = hotkeys::register(&app, shortcut) {
                 // The default may collide with another action's override; leave it and warn.
                 eprintln!(
@@ -341,17 +374,8 @@ pub fn reset_all_bindings(
     let mut guard = state.lock().unwrap();
     guard.config.bindings.clear();
 
-    hotkeys::unregister_all(&app);
-    let registry = guard.config.registry();
-    for (shortcut, action) in &registry {
-        if let Err(e) = hotkeys::register(&app, *shortcut) {
-            eprintln!(
-                "[jc-grid-manager] reset all: could not register {} ({shortcut:?}): {e}",
-                action.label()
-            );
-        }
-    }
-    guard.registry = registry;
+    apply_hotkeys(&app, &guard.config);
+    guard.registry = guard.config.registry();
     save(&app, &guard.config).map_err(|e| BindingError::new("io", e))?;
     drop(guard);
 
@@ -402,6 +426,50 @@ pub fn set_tunable(
 
     let _ = app.emit(BINDINGS_CHANGED_EVENT, ());
     Ok(())
+}
+
+/// Turn every global shortcut on or off, live. Bindings are untouched.
+#[tauri::command]
+pub fn set_shortcuts_enabled(
+    app: AppHandle,
+    state: State<'_, Mutex<ConfigState>>,
+    enabled: bool,
+) -> Result<(), BindingError> {
+    let mut guard = state.lock().unwrap();
+    guard.config.shortcuts_enabled = enabled;
+    apply_hotkeys(&app, &guard.config);
+    save(&app, &guard.config).map_err(|e| BindingError::new("io", e))?;
+    drop(guard);
+
+    let _ = app.emit(BINDINGS_CHANGED_EVENT, ());
+    Ok(())
+}
+
+/// Turn drag-to-snap on or off, live.
+#[tauri::command]
+pub fn set_drag_snap(
+    app: AppHandle,
+    state: State<'_, Mutex<ConfigState>>,
+    enabled: bool,
+) -> Result<(), BindingError> {
+    let config = {
+        let mut guard = state.lock().unwrap();
+        guard.config.drag_snap = enabled;
+        guard.config.clone()
+    };
+    // A refusal here means the extension isn't up to date; `get_drag_snap_state` reports that.
+    drag_snap::apply(&config);
+    save(&app, &config).map_err(|e| BindingError::new("io", e))?;
+
+    let _ = app.emit(BINDINGS_CHANGED_EVENT, ());
+    Ok(())
+}
+
+/// Whether drag-to-snap works here, for the settings UI.
+#[tauri::command]
+pub fn get_drag_snap_state(state: State<'_, Mutex<ConfigState>>) -> String {
+    let config = state.lock().unwrap().config.clone();
+    drag_snap::apply(&config).to_string()
 }
 
 /// Reject a tunable value outside `(min, max]`.
@@ -482,6 +550,7 @@ pub fn toggle_ignore_current_app(
         toggle_membership(&mut guard.config.ignore_apps, &key);
         guard.config.clone()
     };
+    drag_snap::apply(&config_snapshot);
     save(&app, &config_snapshot).map_err(|e| BindingError::new("io", e))?;
     Ok(IgnoreStatus::of(&identity, &config_snapshot.ignore_apps))
 }
@@ -728,16 +797,22 @@ mod tests {
             .insert(Action::LeftHalf.id().to_string(), bind(Code::KeyH));
         config.tunables.almost_maximize_factor = 0.85;
         config.autostart = true;
+        config.shortcuts_enabled = false;
+        config.drag_snap = false;
 
         let json = serde_json::to_string(&config).unwrap();
         let back: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(back.bindings, config.bindings);
         assert_eq!(back.tunables, config.tunables);
         assert!(back.autostart);
+        assert!(!back.shortcuts_enabled);
+        assert!(!back.drag_snap);
 
         // A file from a newer version with an unknown key still loads (forward-compatible).
         let with_extra = r#"{"version":1,"bindings":{},"future_flag":true}"#;
         let parsed: Config = serde_json::from_str(with_extra).unwrap();
         assert_eq!(parsed.tunables, Tunables::DEFAULT); // missing fields → defaults
+        assert!(parsed.shortcuts_enabled); // a file from before the switch keeps its shortcuts
+        assert!(parsed.drag_snap);
     }
 }

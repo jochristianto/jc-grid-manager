@@ -3,14 +3,15 @@
 ![JC Grid Manager Shortcuts settings](docs/images/preview.png)
 
 A personal, native **menu-bar / system-tray** window manager for **macOS, Windows, and Ubuntu**
-that snaps, resizes, and repositions windows with global keyboard shortcuts.
+that snaps, resizes, and repositions windows with global keyboard shortcuts, or by dragging them to a
+screen edge.
 
 It brings [Rectangle](https://rectangleapp.com/)'s _stateless directional snapping_ — press **Left**
 for the left half, press again to cycle to two-thirds, then one-third — to Windows and Ubuntu, with
 the same keys and the same muscle memory on every machine. This is deliberately a **Rectangle-parity
-tool**, not a drag-into-zones tool like PowerToys FancyZones.
+tool**, not a custom-zones tool like PowerToys FancyZones.
 
-> "Grid" here means **directional** snapping (halves, thirds, quarters, corners), **not** draggable
+> "Grid" here means **directional** snapping (halves, thirds, quarters, corners), **not** user-drawn
 > zones. See [`docs/idea.md`](docs/idea.md) for the full design document and the reasoning behind
 > each decision.
 
@@ -22,6 +23,11 @@ tool**, not a drag-into-zones tool like PowerToys FancyZones.
 - **Cycling shortcuts** — repeating a half cycles its sizes (½ → ⅔ → ⅓); repeating First or Last
   Third walks across the three thirds.
 - Thirds follow the screen: columns on a landscape display, rows on a portrait one.
+- **Drag to snap** on Ubuntu, as on Windows: drag to the top for a row of layouts to drop onto
+  (vertical monitors get their own, up to three rows by two columns), or to an edge or corner for a
+  half or quarter, with a preview. Dragging a snapped window away restores its size. (Windows and
+  macOS 15+ have their own drag snapping built in.)
+- All shortcuts can be switched off at once, from Settings or the menu; your combos are kept.
 - A Rectangle-style menu with a little layout preview next to every action.
 - Lives in the menu bar / tray / top bar; optional launch at login.
 - Every shortcut is **rebindable**, with conflict/OS-reserved validation.
@@ -64,7 +70,8 @@ desktop (developed and tested on 26.04).
 
 4. Open **JC Grid Manager** from the app grid and click **Install GNOME Extension**.
 5. **Log out and back in.** GNOME only loads new extensions at login.
-6. Open the app again, focus any window, and press **Ctrl + Super + ←**.
+6. Open the app again, focus any window, and press **Ctrl + Super + ←**, or drag the window to the
+   left edge of the screen.
 
 To have it start by itself, turn on **Settings → General → Launch at login**. Updating, removing,
 and fixing problems are covered in [`docs/install.md`](docs/install.md#ubuntu).
@@ -124,6 +131,7 @@ src-tauri/
     hotkeys.rs             # global-shortcut registration per OS
     shortcuts.rs           # registration + modifier resolution + conflict checks
     config.rs              # local per-machine config
+    drag_snap.rs           # what each drag-to-snap zone does (Linux)
     tray.rs, tray/         # menu layout; native.rs (macOS / Windows), gnome.rs (Ubuntu)
   gnome-extension/         # GNOME Shell extension (the in-compositor half of the Linux shim)
   tauri.conf.json          # bundle + window config
@@ -185,6 +193,7 @@ Run the tests with:
 
 ```sh
 cd src-tauri && cargo test
+node --test src-tauri/gnome-extension/zones.test.js   # from the repo root
 ```
 
 ### Frontend only

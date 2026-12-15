@@ -74,6 +74,15 @@ desktops (KDE, Xfce, …) aren't supported. To build the `.deb` from source, fol
 
 - Focus a window and press a shortcut, e.g. **Ctrl+Super+←** for the left half. Press it again to
   cycle to two-thirds, then one-third.
+- Or drag a window to the top of the screen: a row of layouts drops down, and you drop the window on
+  the part you want. A vertical monitor offers rows and two-column grids instead.
+- Dragging to a screen edge works too: left or right for half the screen, a corner for a quarter,
+  the very top to maximize. A preview shows where the window will go; drag it away again to get its
+  old size back.
+  Turn this off with **Settings → General → Snap windows by dragging**. While it is on, the app
+  switches off GNOME's own edge tiling, and puts it back when you turn it off or quit.
+- To stop all shortcuts, untick **Keyboard Shortcuts** in the menu (or **Enable keyboard shortcuts**
+  in Settings). Your combos are kept.
 - Or click the top-bar icon and pick a layout. **Ignore "[App]"** in the same menu stops the app
   from touching that program's windows.
 - **Settings…** in the menu is where you rebind shortcuts and change sizes. The settings window has
@@ -123,6 +132,15 @@ If it isn't listed, log out and back in. If it's listed but not enabled:
 
 ```sh
 gnome-extensions enable jc-grid-manager@jochristianto.com
+```
+
+**Dragging shows two previews, or snaps somewhere unexpected.** Ubuntu's Tiling Assistant also reacts
+to drags. Turn it off in the **Extensions** app.
+
+**GNOME's own edge tiling stays off after removing the app.** Turn it back on:
+
+```sh
+gsettings reset org.gnome.mutter edge-tiling
 ```
 
 **One shortcut doesn't work.** Another extension (such as a tiling extension) or a GNOME setting

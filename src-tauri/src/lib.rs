@@ -1,5 +1,6 @@
 mod config;
 mod core;
+mod drag_snap;
 mod hotkeys;
 mod platform;
 mod shortcuts;
@@ -45,6 +46,23 @@ fn handle_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut) {
     if let Some(action) = action {
         dispatch(app, action);
     }
+}
+
+/// Snap a window the user just dropped on an edge, a corner or a snap-bar cell (see [`drag_snap`]).
+/// The extension already skips ignored apps and windows that can't be resized.
+#[cfg(target_os = "linux")]
+fn handle_drop(app: &tauri::AppHandle, drop: platform::linux::Drop) {
+    let Some((action, fraction)) = drag_snap::target(&drop.zone) else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        let mut state = SNAP_STATE.lock().unwrap();
+        match platform::snap_dropped(&drop, action, fraction, &mut state) {
+            Ok(true) => {}
+            Ok(false) => platform::notify_no_op(),
+            Err(e) => eprintln!("[jc-grid-manager] drag to {} — {e}", drop.zone),
+        }
+    });
 }
 
 /// Route a fired action through the §7 state machine. Restore returns to the pre-snap baseline;
@@ -140,6 +158,9 @@ pub fn run() {
             config::reset_binding,
             config::reset_all_bindings,
             config::set_tunable,
+            config::set_shortcuts_enabled,
+            config::set_drag_snap,
+            config::get_drag_snap_state,
             config::get_autostart,
             config::set_autostart,
             config::get_frontmost_app,
@@ -154,14 +175,8 @@ pub fn run() {
             // effective shortcuts — user overrides layered over the §4 defaults (issue 020). A
             // bind the OS refuses is logged, not fatal.
             let state = ConfigState::new(config::load(app.handle()));
-            for (shortcut, action) in &state.registry {
-                if let Err(e) = hotkeys::register(app.handle(), *shortcut) {
-                    eprintln!(
-                        "[jc-grid-manager] could not register {} ({shortcut:?}): {e}",
-                        action.label()
-                    );
-                }
-            }
+            config::apply_hotkeys(app.handle(), &state.config);
+            let config = state.config.clone();
             app.manage(Mutex::new(state));
 
             #[cfg(target_os = "linux")]
@@ -173,7 +188,11 @@ pub fn run() {
                 }) {
                     eprintln!("[jc-grid-manager] global shortcuts unavailable: {e}");
                 }
+                let handle = app.handle().clone();
+                platform::linux::on_drop(move |drop| handle_drop(&handle, drop));
             }
+
+            drag_snap::apply(&config);
 
             // Menu-bar / system-tray icon with the full §4 menu (issue 024).
             tray::setup(app.handle())?;

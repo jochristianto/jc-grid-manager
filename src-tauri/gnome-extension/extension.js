@@ -2,8 +2,8 @@
 //
 // Wayland does not let an ordinary app move other apps' windows or grab global keys; only the
 // compositor can. This extension runs inside GNOME Shell and exposes those operations on the
-// session bus, plus the app's top-bar menu. It holds no placement logic: all geometry lives in
-// the app's Rust core.
+// session bus, plus the app's top-bar menu and drag-to-snap. It holds no placement logic: all
+// geometry lives in the app's Rust core.
 // The Rust side of this interface is src/platform/linux.rs.
 
 import Gio from 'gi://Gio';
@@ -14,6 +14,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {DragSnap} from './dragSnap.js';
 import {TopBarMenu} from './menu.js';
 
 const BUS_NAME = 'com.jochristianto.JcGridManager.Shell';
@@ -48,6 +49,10 @@ const INTERFACE = `
     <method name="SetMenu">
       <arg type="s" direction="in" name="description"/>
     </method>
+    <method name="SetDragSnap">
+      <arg type="s" direction="in" name="config"/>
+      <arg type="b" direction="out" name="conflict"/>
+    </method>
     <method name="GrabAccelerator">
       <arg type="s" direction="in" name="accelerator"/>
       <arg type="b" direction="out" name="granted"/>
@@ -62,6 +67,12 @@ const INTERFACE = `
     <signal name="FocusChanged"/>
     <signal name="MenuActivated">
       <arg type="s" name="id"/>
+    </signal>
+    <signal name="WindowDropped">
+      <arg type="t" name="window"/>
+      <arg type="s" name="zone"/>
+      <arg type="u" name="monitor"/>
+      <arg type="(iiii)" name="baseline"/>
     </signal>
   </interface>
 </node>`;
@@ -96,6 +107,10 @@ class Bridge {
         // The top-bar menu, present while the app that asked for it is running.
         this._menu = null;
         this._menuOwner = null;
+        this._dragSnap = new DragSnap((...drop) => {
+            this._dbus.emit_signal('WindowDropped', new GLib.Variant('(tsu(iiii))', drop));
+        });
+        this._dragSnapOwner = null;
 
         this._dbus = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
         this._dbus.export(Gio.DBus.session, OBJECT_PATH);
@@ -132,6 +147,7 @@ class Bridge {
             GLib.source_remove(sourceId);
         this._activations.clear();
         this._removeMenu();
+        this._dragSnap.disable();
         for (const accelerator of [...this._grabs.keys()])
             this._release(accelerator);
         for (const watchId of this._owners.values())
@@ -227,6 +243,8 @@ class Bridge {
                 return GLib.SOURCE_CONTINUE;
 
             this._pending.delete(sourceId);
+            if (current)
+                this._dragSnap.moved(id, before, current);
             invocation.return_value(null);
             return GLib.SOURCE_REMOVE;
         });
@@ -265,6 +283,13 @@ class Bridge {
         this._menu?.destroy();
         this._menu = null;
         this._menuOwner = null;
+    }
+
+    SetDragSnapAsync([config], invocation) {
+        const conflict = this._dragSnap.configure(config);
+        this._dragSnapOwner = invocation.get_sender();
+        this._watch(this._dragSnapOwner);
+        invocation.return_value(new GLib.Variant('(b)', [conflict]));
     }
 
     GrabAcceleratorAsync([accelerator], invocation) {
@@ -321,6 +346,8 @@ class Bridge {
                 }
                 if (this._menuOwner === owner)
                     this._removeMenu();
+                if (this._dragSnapOwner === owner)
+                    this._dragSnap.disable();
                 Gio.bus_unwatch_name(this._owners.get(owner));
                 this._owners.delete(owner);
             }));

@@ -7,11 +7,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   errorMessage,
   getBindings,
+  getConfig,
   getPlatformNotices,
   onBindingsChanged,
   resetAllBindings,
   resetBinding,
   setBinding,
+  setShortcutsEnabled,
   type Bind,
   type BindingInfo,
   type PlatformNotice,
@@ -64,6 +66,7 @@ function ActionIcon({ shapes }: { shapes: BindingInfo["preview"] }) {
 
 export function ShortcutEditor() {
   const [byId, setById] = useState<Map<string, BindingInfo> | null>(null);
+  const [enabled, setEnabled] = useState(true);
   const [recording, setRecording] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -71,7 +74,8 @@ export function ShortcutEditor() {
 
   const refresh = useCallback(async () => {
     try {
-      const list = await getBindings();
+      const [list, config] = await Promise.all([getBindings(), getConfig()]);
+      setEnabled(config.shortcuts_enabled);
       setById(new Map(list.map((b) => [b.action, b])));
     } catch (err) {
       setGlobalError(errorMessage(err));
@@ -162,6 +166,17 @@ export function ShortcutEditor() {
     }
   }
 
+  async function toggleEnabled(next: boolean) {
+    setGlobalError(null);
+    setEnabled(next); // optimistic
+    try {
+      await setShortcutsEnabled(next);
+    } catch (err) {
+      setGlobalError(errorMessage(err));
+    }
+    await refresh();
+  }
+
   async function resetAll() {
     setGlobalError(null);
     try {
@@ -184,6 +199,20 @@ export function ShortcutEditor() {
           Reset all
         </button>
       </div>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => void toggleEnabled(e.currentTarget.checked)}
+        />
+        <span>Enable keyboard shortcuts</span>
+      </label>
+      {!enabled && (
+        <p className="hint">
+          All shortcuts are off and their keys are free for other apps. Your combos are kept, and
+          the menu still works.
+        </p>
+      )}
       <p className="hint">
         Click <b>Record</b>, then press a combo. The defaults start with {BASE_MODIFIER_LABEL}.
         Press Esc to cancel.
@@ -198,7 +227,7 @@ export function ShortcutEditor() {
       ))}
 
       {GROUPS.map((group) => (
-        <div className="shortcut-group" key={group.title}>
+        <div className={enabled ? "shortcut-group" : "shortcut-group off"} key={group.title}>
           <h3>{group.title}</h3>
           {group.actions.map((action) => {
             const info = byId.get(action);

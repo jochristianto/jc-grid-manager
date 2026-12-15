@@ -1,4 +1,5 @@
-// General settings (idea.md §6): launch-at-login (issue 023) and the sizing tunables (012/015).
+// General settings (idea.md §6): launch-at-login (issue 023), drag-to-snap (Linux) and the sizing
+// tunables (012/015).
 // All backend access goes through ../lib/tauriBridge.
 
 import { useEffect, useState } from "react";
@@ -6,8 +7,11 @@ import {
   errorMessage,
   getAutostart,
   getConfig,
+  getDragSnapState,
   setAutostart,
+  setDragSnap,
   setTunable,
+  type DragSnapState,
   type Tunables,
   type TunableKey,
 } from "../lib/tauriBridge";
@@ -52,14 +56,18 @@ const TUNABLES: TunableSpec[] = [
 
 export function GeneralSection() {
   const [autostart, setAutostartState] = useState<boolean | null>(null);
+  const [dragSnap, setDragSnapValue] = useState(false);
+  const [dragSnapState, setDragSnapState] = useState<DragSnapState>("unsupported");
   const [tunables, setTunables] = useState<Tunables | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getConfig(), getAutostart()])
-      .then(([config, auto]) => {
+    Promise.all([getConfig(), getAutostart(), getDragSnapState()])
+      .then(([config, auto, snapState]) => {
         if (!active) return;
+        setDragSnapValue(config.drag_snap);
+        setDragSnapState(snapState);
         setTunables(config.tunables);
         setAutostartState(auto);
       })
@@ -79,6 +87,18 @@ export function GeneralSection() {
       await setAutostart(next);
     } catch (err) {
       setAutostartState(previous); // roll back on failure
+      setError(errorMessage(err));
+    }
+  }
+
+  async function toggleDragSnap(next: boolean) {
+    setError(null);
+    setDragSnapValue(next); // optimistic
+    try {
+      await setDragSnap(next);
+      setDragSnapState(await getDragSnapState());
+    } catch (err) {
+      setDragSnapValue(!next);
       setError(errorMessage(err));
     }
   }
@@ -115,6 +135,35 @@ export function GeneralSection() {
         />
         <span>Launch at login</span>
       </label>
+
+      {dragSnapState !== "unsupported" && (
+        <>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={dragSnap}
+              onChange={(e) => void toggleDragSnap(e.currentTarget.checked)}
+            />
+            <span>Snap windows by dragging</span>
+          </label>
+          <p className="hint">
+            Drag a window to the top of the screen to pick a spot from a row of layouts. Or drag to
+            the left or right edge for half the screen, a corner for a quarter, or the very top to
+            maximize. Drag it away again to get its old size back.
+          </p>
+          {dragSnap && dragSnapState === "needs_relogin" && (
+            <p className="error">
+              The GNOME extension isn't up to date yet. Log out and back in to finish.
+            </p>
+          )}
+          {dragSnap && dragSnapState === "conflict" && (
+            <p className="error">
+              Ubuntu's Tiling Assistant is also on and will react to the same drags. Turn it off in
+              the Extensions app.
+            </p>
+          )}
+        </>
+      )}
 
       <h3>Sizing</h3>
       {TUNABLES.map((spec) => (
